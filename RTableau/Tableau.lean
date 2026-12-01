@@ -1,4 +1,5 @@
 import RTableau.Model
+import RTableau.Deadline
 
 namespace Tableau
 
@@ -56,8 +57,11 @@ def isClosed : Tree → Bool
   | exhausted => false
 
 /-- The lines below the root of each open branch, oldest first, the branches from left to
-right. -/
-def openBranches : Tree → List (List Line)
+right. Like what prints a tree, it stops where the deadline has passed, for `within` to discard
+what it gives. -/
+def openBranches (t : Tree) : List (List Line) :=
+  if late () then [] else
+  match t with
   | step _ new t => t.openBranches.map (new ++ ·)
   | split _ n₁ t₁ n₂ t₂ => t₁.openBranches.map (n₁ ++ ·) ++ t₂.openBranches.map (n₂ ++ ·)
   | closed .. | cycle .. => []
@@ -65,20 +69,25 @@ def openBranches : Tree → List (List Line)
 
 /-- The lines `ls`, in the style `s`, as nodes of a `prooftree` of the `prooftrees` LaTeX
 package, each nested in the one above at depth `d` on, with `rest` inside the last. -/
-def chain (s : Formula.Style) : List Line → Nat → String → String
-  | [], _, rest => rest
-  | l :: ls, d, rest => s!"\n{"".pushn ' ' (2 * d)}[\{{l.tex s}}{chain s ls (d + 1) rest}]"
+def chain (s : Formula.Style) (ls : List Line) (d : Nat) (rest : String) : String :=
+  if late () then "" else
+  match ls with
+  | [] => rest
+  | l :: ls => s!"\n{"".pushn ' ' (2 * d)}[\{{l.tex s}}{chain s ls (d + 1) rest}]"
 
 /-- The nodes below depth `d`, in the style `s`, with `close` under a closed branch. -/
-def tex (s : Formula.Style) : Tree → Nat → String
-  | step _ new t, d => chain s new d (tex s t (d + new.length))
-  | split _ n₁ t₁ n₂ t₂, d =>
+def tex (s : Formula.Style) (t : Tree) (d : Nat) : String :=
+  if late () then "" else
+  match t with
+  | step _ new t => chain s new d (tex s t (d + new.length))
+  | split _ n₁ t₁ n₂ t₂ =>
     chain s n₁ d (tex s t₁ (d + n₁.length)) ++ chain s n₂ d (tex s t₂ (d + n₂.length))
-  | closed .., _ | cycle .., _ => ", close"
-  | exhausted, _ => ""
+  | closed .. | cycle .. => ", close"
+  | exhausted => ""
 
 /-- The tree as a Lean term naming the constructors, each node on its own line at depth `d`. -/
 protected def repr (t : Tree) (d : Nat) : String :=
+  if late () then "" else
   "\n" ++ "".pushn ' ' (2 * d) ++ match t with
   | step l new t => s!"(.step {repr l} {lines new}{t.repr (d + 1)})"
   | split l n₁ t₁ n₂ t₂ => s!"(.split {repr l} {lines n₁}{t₁.repr (d + 1)} {lines n₂}{t₂.repr (d + 1)})"
@@ -224,8 +233,10 @@ def rule (l : Line) (branch : List Line) (below : List Line → Tree) : Option T
 /-- The procedure below `branch` (oldest line first) once the lines `new` are added to it and
 to `todo`: close if there is a clash, or a circle of comparisons, else expand the first line of
 `todo` by priority, until none is left. The branch had no clash and no circle before `new`, or
-it would have closed, so they are looked for only where `new` can have made one. -/
+it would have closed, so they are looked for only where `new` can have made one. It asks, each
+time, whether the deadline has passed, and stops there if so: `within` discards the tree. -/
 partial def expand (branch new todo : List Line) : Tree :=
+  if late () then .exhausted else
   if let some (i, A) := clash branch new then .closed i A else
   if let some (i, cs) := circle (branch ++ new) new then .cycle i cs else
   next (branch ++ new) (todo ++ new)
@@ -308,10 +319,11 @@ model of R⁻ at whose first world the sentence fails, and of a sentence of GL a
 finite tree, read as the transitive order it generates. A letter holds at a world if the branch
 has it there. The boxed formulas that come to hold at a world are witnessed in an order that
 the comparisons the branch has there allow, and the model has an order only at a world where
-that sets some of those before others. -/
+that sets some of those before others. It stops, at any branch, if the deadline has passed. -/
 def models (t : Tableau) : List Model :=
-  (t.tree.openBranches.map fun branch => (Model.ofBranch (.fml 0 ∼t.sentence :: branch)).trimmed.plain).foldl
-    (fun found m => if found.any (·.lean == m.lean) then found else found ++ [m]) []
+  (t.tree.openBranches.map fun branch =>
+    if late () then {} else (Model.ofBranch (.fml 0 ∼t.sentence :: branch)).trimmed.plain).foldl
+    (fun found m => if late () || found.any (·.lean == m.lean) then found else found ++ [m]) []
 
 /-- The tableau's `models`, each as a Lean term. -/
 def modelsLean (t : Tableau) : List String := t.models.map (·.lean)
@@ -341,9 +353,11 @@ def lean (t : Tableau) : String :=
 
 /-- Prints the tableau for the sentence `s`, as a Lean file or as `print` has it, or fails with
 `s`'s parse error: what the wrapper has Lean evaluate, of a sentence, for all that it wants of
-its tableau. -/
-def decide (s : String) (print : Tableau → String := lean) : IO Unit := do
-  IO.print (print (of (← IO.ofExcept (Formula.parse s))))
+its tableau. With `ms`, the tableau is to be built and printed within that many milliseconds:
+it fails with `outOfTime` if that takes longer, and the building stops there. -/
+def decide (s : String) (print : Tableau → String := lean) (ms : Nat := 0) : IO Unit := do
+  let A ← IO.ofExcept (Formula.parse s)
+  IO.print (← within ms fun _ => print (of A))
 
 /-- Prints the sentence `s` in LaTeX, as a Python format string with a replacement field for
 each sentence letter, as `format` gives the LaTeX of a tableau, or fails with `s`'s parse

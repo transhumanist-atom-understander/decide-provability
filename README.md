@@ -70,6 +70,15 @@ milliseconds to evaluate anything at all. The Lean file is a record of the table
 it reads the file of one: it takes far longer to elaborate the definition of `t` than to work
 out what it defines. So there is nothing to gain by keeping the file to read again.
 
+A tableau can be too large to build, and `Tableau.decide` takes the time it has for one, in
+milliseconds: `#eval Tableau.decide A (·.tex) (ms := 1000)` fails with `out of time` if the
+tableau is not built and printed within a second. Nothing stops a calculation in Lean from
+outside it, short of killing the REPL, so this one asks the clock as it goes: the procedure at
+each step, and what prints a tableau or takes the models from it at each node. It gives up
+where it is when its time has passed, and the REPL has replied a few hundredths of a second
+after that, about one for each second the tableau was being built, and is there for the next
+request. Asking costs nothing that shows in the time a tableau takes.
+
     $ lake exe repl
     {"cmd": "import RTableau"}
 
@@ -229,9 +238,10 @@ and a model has one where it matters to the sentence.
 ## Files
 
 - `RTableau/Formula.lean`: formulas, their parser, and their LaTeX and Lean printers.
+- `RTableau/Deadline.lean`: the deadline that a tableau is built and printed within.
 - `RTableau/Model.lean`: models, what holds in one, and their LaTeX and Lean printers. It needs
   nothing of the tableaux.
 - `RTableau/Tableau.lean`: lines, the tree a tableau builds, the rules, the procedure, the model of
   an open branch, and the `Tableau` a Lean file defines.
-- `RTableau.lean`: the library, the three modules above.
+- `RTableau.lean`: the library, the four modules above.
 - `Main.lean`: the executable `repl`, the REPL with the library linked in.
