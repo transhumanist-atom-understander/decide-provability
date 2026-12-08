@@ -239,14 +239,19 @@ and a model has one where it matters to the sentence.
 
 `#eval Tableau.modelOn A m` prints a model of the sentence `A` on the frame of `m`, as a Lean
 term, or nothing if the frame has none. The frame is the worlds of `m`, as they are below one
-another: `m` is a model as written, and what it has for letters and orders is not looked at.
+another: `m` is written as a model is, and what it has at a world is given of the model that
+is looked for. Each of its `letters` is a sentence that is to hold at that world, `"p"` that
+the letter does and `"¬p"` that it doesn't, or any other sentence; and its `order` is to be
+that of the boxed formulas in it, those of a list no later than each other and before those of
+the next, where they first hold there. A world with nothing written is left to the search.
 `#eval Tableau.modelOn "◇(□p ≺ □q) ∧ ◇(□q ≺ □p)" { sees := [{}, {}] }` prints a model with
 one order at one of the two worlds below and the other at the other, and on `{ sees := [{}] }`
 it prints nothing. It takes what to print of the model, as `Tableau.model` does, and the time
 it has, as `Tableau.decide` does: `(ms := 1000)` fails with `out of time` after a second.
 
-No tableau is built, since there is no world to add. The sentence is made to hold at the first
-world a formula at a time, and what that comes down to is kept: the formulas made to hold, or
+No tableau is built, since there is no world to add. What is given is made to hold, each
+sentence at its world, and then the sentence is made to hold at the first world, a formula at a
+time, and what that comes down to is kept: the formulas made to hold, or
 not, at each world, the letters among them, and what is asked of each world's order, that one
 boxed formula is witnessed before another, or no later. `□A` is made to hold at a world by
 making `A` hold at each world below, and to fail by making `A` fail at one of them, and hold
@@ -268,7 +273,10 @@ It is a search with nothing to prune it but a formula that is to hold where it d
 is quick on a frame of a few worlds and slow on more: a sentence of two programs that each
 search for three proofs, with what is assumed of their orders, has its model on a frame of six
 worlds found in most of a minute. What a search has made hold says nothing of the formulas
-still to come, and a way that they rule out is given up only when they are come to.
+still to come, and a way that they rule out is given up only when they are come to. So what is
+known of the model is worth giving: with the letters of each of those six worlds, holding or
+not, the same model is found in a twentieth of a second, since a formula that has a letter
+otherwise is given up where it does.
 
 ## Files
 
