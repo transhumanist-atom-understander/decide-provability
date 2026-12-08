@@ -235,6 +235,41 @@ at its world, and leaves out the order where what is left is all witnessed toget
 the branch asks nothing more of that world than no order gives. So most worlds have no order,
 and a model has one where it matters to the sentence.
 
+## Models on a frame
+
+`#eval Tableau.modelOn A m` prints a model of the sentence `A` on the frame of `m`, as a Lean
+term, or nothing if the frame has none. The frame is the worlds of `m`, as they are below one
+another: `m` is a model as written, and what it has for letters and orders is not looked at.
+`#eval Tableau.modelOn "◇(□p ≺ □q) ∧ ◇(□q ≺ □p)" { sees := [{}, {}] }` prints a model with
+one order at one of the two worlds below and the other at the other, and on `{ sees := [{}] }`
+it prints nothing. It takes what to print of the model, as `Tableau.model` does, and the time
+it has, as `Tableau.decide` does: `(ms := 1000)` fails with `out of time` after a second.
+
+No tableau is built, since there is no world to add. The sentence is made to hold at the first
+world a formula at a time, and what that comes down to is kept: the formulas made to hold, or
+not, at each world, the letters among them, and what is asked of each world's order, that one
+boxed formula is witnessed before another, or no later. `□A` is made to hold at a world by
+making `A` hold at each world below, and to fail by making `A` fail at one of them, and hold
+at those before it. A comparison is made to hold by its first formula holding where the second
+doesn't, or by the two first holding at worlds on the way down, each pair of which is tried:
+the first at a world above the second's, or both at one world, whose order is then asked to
+have them as the comparison says. A boxed formula first holds at a world if it holds there and
+not at the world above. A way of making a formula hold is given up if it has a formula hold
+where it was made not to, or asks of an order what goes round in a circle through a `before`.
+
+The ways that are tried of making a formula hold are such that no two can both be: `A ∨ B`
+holds with `A`, or without `A` and with `B`. So no model is come to twice, and the search is
+of every model that the frame has, so far as the sentence tells them apart: it finds one if
+there is one. The orders of the model are those that were asked for, each with the formulas
+asked to be no later than each other together. `Tableau.modelOn` then has `Model.satisfies`
+work out that the sentence does hold in what was found, and fails if it doesn't.
+
+It is a search with nothing to prune it but a formula that is to hold where it doesn't, so it
+is quick on a frame of a few worlds and slow on more: a sentence of two programs that each
+search for three proofs, with what is assumed of their orders, has its model on a frame of six
+worlds found in most of a minute. What a search has made hold says nothing of the formulas
+still to come, and a way that they rule out is given up only when they are come to.
+
 ## Files
 
 - `RTableau/Formula.lean`: formulas, their parser, and their LaTeX and Lean printers.
@@ -243,5 +278,7 @@ and a model has one where it matters to the sentence.
   nothing of the tableaux.
 - `RTableau/Tableau.lean`: lines, the tree a tableau builds, the rules, the procedure, the model of
   an open branch, and the `Tableau` a Lean file defines.
-- `RTableau.lean`: the library, the four modules above.
+- `RTableau/Frame.lean`: the search for a model of a sentence on a given frame. It needs nothing
+  of the tableaux either.
+- `RTableau.lean`: the library, the five modules above.
 - `Main.lean`: the executable `repl`, the REPL with the library linked in.

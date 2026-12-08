@@ -18,7 +18,7 @@ inductive Formula
   | prec (A B : Formula)
   /-- `□A ≼ □B`: `□A` is witnessed, and `□B` is not witnessed before it. -/
   | preceq (A B : Formula)
-  deriving DecidableEq
+  deriving DecidableEq, Hashable
 
 instance : Coe String Formula := ⟨.atom⟩
 

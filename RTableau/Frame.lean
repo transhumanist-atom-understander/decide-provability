@@ -1,0 +1,165 @@
+import Std.Data.HashMap
+import RTableau.Model
+import RTableau.Deadline
+
+/-! A model of a sentence on a given frame: the tree of worlds is given, and what is looked for
+is the letters that hold at each world and the order of each, with which the sentence holds at
+the first world.
+
+The sentence is made to hold there, a formula at a time, as a tableau would have it, but with
+no world to add: `□A` holds at a world if `A` is made to hold at each world below it, and fails
+if `A` is made to fail at one of them, each of which is tried. A comparison holds as its two
+boxed formulas come to hold on the way down, so each pair of worlds on the way is tried for
+where they first do, and if that is one world, its order is asked to have them as the
+comparison says. What all this comes down to is letters that hold or don't at a world, and
+boxed formulas witnessed before others, or no later, at a world: a letter can't both hold and
+not, and what is asked of an order can't go round in a circle through a `before`. So the search
+is the whole of it: it finds a model if the frame has one, and has none if it doesn't. -/
+
+namespace Tableau
+
+open Notation
+
+namespace Model
+
+/-- What a search has made hold so far. -/
+structure Search where
+  /-- The formulas made to hold at a world, or not to, by the world's place: the letters among
+  them are the model's, and the rest are kept so that a formula is not worked out twice, and
+  so that one that is to hold where it was made not to fails at once. -/
+  made : Std.HashMap (Nat × Formula) Bool := {}
+  /-- What is asked of each world's order, by the world's place: `(A, B, true)` that `□A` is
+  witnessed before `□B`, and `(A, B, false)` that it is witnessed no later. -/
+  asked : Array (List (Formula × Formula × Bool))
+
+/-- Whether what is asked has `□A` witnessed no later than `□B`, by itself or by way of other
+formulas: `B` is reached from `A`, each step being something that is asked. -/
+def reaches (asked : List (Formula × Formula × Bool)) (A B : Formula) : Bool :=
+  go (asked.length + 2) [A] []
+where
+  go : Nat → List Formula → List Formula → Bool
+    | 0, _, _ | _, [], _ => false
+    | n + 1, X :: rest, seen =>
+      X == B || if seen.contains X then go n rest seen else
+        go n (rest ++ asked.filterMap fun (P, Q, _) => if P == X then some Q else none) (X :: seen)
+
+/-- Whether an order can be as asked: none of its formulas is to be witnessed before one that
+is to be witnessed no later than it. -/
+def possible (asked : List (Formula × Formula × Bool)) : Bool :=
+  asked.all fun (A, B, before) => !before || !reaches asked B A
+
+/-- The places of the worlds on the way down to the world at `i`, from the first to it. -/
+partial def way (ws : Array World) (i : Nat) : List Nat :=
+  (match ws[i]!.above with | some j => way ws j | none => []) ++ [i]
+
+/-- Makes `A` hold at the world at `i`, if `holds`, or not hold there, and goes on with `next`:
+the first way of doing so that `next` then finds a model by, if there is one. The ways that
+are tried of making a formula hold, or not, are such that no two can both be: where it is `B`
+or `C` that is to hold, `B` is, or `B` is not and `C` is; where `□B` is not to hold, `B` fails
+at a world below and holds at those before it. So nothing is tried twice. It has nothing if
+the deadline has passed, and `within`, which set it, fails then. -/
+partial def make (ws : Array World) (A : Formula) (i : Nat) (holds : Bool) (s : Search)
+    (next : Search → Option Search) : Option Search :=
+  let make := make ws
+  if late () then none else
+  match s.made[(i, A)]? with
+  | some held => if held == holds then next s else none
+  | none =>
+    let s := { s with made := s.made.insert (i, A) holds }
+    let below := List.range' (i + 1) (ws[i]!.last - i)
+    /- `□B` first holds at the world at `j`: it holds there, and not at the world above. -/
+    let first (B : Formula) (j : Nat) (s : Search) (next : Search → Option Search) :=
+      make □B j true s fun s =>
+        match ws[j]!.above with
+        | some k => make □B k false s next
+        | none => next s
+    /- `□B` is witnessed here and `□C` is not, or both first held on the way down, `□B` at a
+    world above the one where `□C` did, or at the same world, whose order is asked to have
+    `□B` before `□C`, or no later. -/
+    let compare (B C : Formula) (before : Bool) :=
+      (make □B i true s fun s => make □C i false s next) <|>
+      (way ws i).reverse.findSome? fun k => (way ws i).reverse.findSome? fun j =>
+        if k < j then none else
+        first B j s fun s => first C k s fun s =>
+          if j < k then next s else
+          let asked := (B, C, before) :: s.asked[j]!
+          if possible asked then next { s with asked := s.asked.set! j asked } else none
+    match A, holds with
+    | .atom _, _ => next s
+    | ⊥, true => none
+    | ⊥, false => next s
+    | ∼B, _ => make B i (!holds) s next
+    -- what is to hold below is made to first: a world's letters are then there to be met
+    | B ⋏ □C, true => make □C i true s fun s => make B i true s next
+    | B ⋏ C, true => make B i true s fun s => make C i true s next
+    | B ⋏ C, false => make B i false s next <|> make B i true s fun s => make C i false s next
+    | B ⋎ C, true => make B i true s next <|> make B i false s fun s => make C i true s next
+    | B ⋎ C, false => make B i false s fun s => make C i false s next
+    | B 🡒 C, true => make B i false s next <|> make B i true s fun s => make C i true s next
+    | B 🡒 C, false => make B i true s fun s => make C i false s next
+    | B 🡘 C, _ =>
+      (make B i true s fun s => make C i holds s next) <|>
+      (make B i false s fun s => make C i (!holds) s next)
+    | □B, true => (below.foldl (fun next j s => make B j true s next) next) s
+    | □B, false => below.findSome? fun j =>
+      ((below.takeWhile (· != j)).foldl (fun next k s => make B k true s next)
+        fun s => make B j false s next) s
+    | ◇B, _ => make □∼B i (!holds) s next
+    | □B ≺ □C, true => compare B C true
+    | □B ≼ □C, true => compare B C false
+    -- a comparison fails if its first formula is not witnessed, or is and the converse holds
+    | □B ≺ □C, false => make □B i false s next <|> make □B i true s fun s => make (□C ≼ □B) i true s next
+    | □B ≼ □C, false => make □B i false s next <|> make □B i true s fun s => make (□C ≺ □B) i true s next
+
+/-- An order that is as asked: the formulas that are asked about, those that are each to be no
+later than the other together, and a list before another if one of its formulas is to be
+before, or no later than, one of the other's. The formulas are in the order they were asked
+about in. -/
+def arranged (asked : List (Formula × Formula × Bool)) : List (List Formula) :=
+  let all := (asked.reverse.flatMap fun (A, B, _) => [A, B]).eraseDups
+  let together := all.foldl (fun lists A =>
+    if lists.any (·.contains A) then lists else
+    lists ++ [all.filter fun B => reaches asked A B && reaches asked B A]) []
+  go together.length together []
+where
+  /-- Takes, each time, a list that no formula of another list left is to be before. -/
+  go : Nat → List (List Formula) → List (List Formula) → List (List Formula)
+    | 0, _, done | _, [], done => done
+    | n + 1, left, done =>
+      match left.find? fun l => left.all fun m => m == l || !m.any fun X => l.any (reaches asked X ·) with
+      | some l => go n (left.filter (· != l)) (done ++ [l])
+      | none => done
+
+/-- The frame `m`, whose first world is at `i`, with the letters and orders of a search: of
+`letters`, those that the search made hold at a world, in the order they are given in. -/
+partial def filled (s : Search) (letters : List String) (m : Model) (i : Nat := 0) : Model :=
+  { letters := letters.filter fun a => s.made[(i, Formula.atom a)]? == some true
+    order := (arranged s.asked[i]!).map (·.map fun A => toString □A)
+    sees := (m.seesAt i).map fun (w, j) => filled s letters w j }
+
+/-- A model of `A` on the frame of `m`: the worlds of `m`, as they are below one another, with
+letters and orders for which `A` holds at the first, if there are any. The letters and orders
+of `m` itself are not looked at. The letters of a world are given in the order of `A`'s. -/
+def on (m : Model) (A : Formula) : Option Model :=
+  let ws := m.worlds.toArray
+  (make ws A 0 true { asked := ws.map fun _ => [] } some).map (filled · A.letters m)
+
+end Model
+
+/-- Prints a model of the sentence `s` on the frame of `m`, as a Lean term or as `print` has
+it, or nothing if the frame has none, or fails with `s`'s parse error: what the wrapper has
+Lean evaluate, of a sentence and a frame. The frame is the worlds of `m`, as they are below one
+another: what `m` has for letters and orders is not looked at. With `ms`, the model is to be
+found within that many milliseconds: it fails with `outOfTime` if that takes longer, and the
+search stops there. -/
+def modelOn (s : String) (m : Model) (print : Model → String := Model.lean) (ms : Nat := 0) :
+    IO Unit := do
+  let A ← IO.ofExcept (Formula.parse s)
+  match ← within ms fun _ => m.on A with
+  | none => pure ()
+  | some found =>
+    unless found.satisfies A do
+      throw (IO.userError s!"the search made a model in which {A} doesn't hold: {found.lean}")
+    IO.print (print found)
+
+end Tableau
