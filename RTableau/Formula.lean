@@ -132,18 +132,10 @@ where
     | ∼A | □A | ◇A => all A
     | A ⋏ B | A ⋎ B | A 🡒 B | A 🡘 B | □A ≺ □B | □A ≼ □B => all A ++ all B
 
-/-- The LaTeX style for a Python format string: in place of a sentence letter, its place among
-`letters`, between marks that `formatString` makes the braces of a replacement field. Python can then
-put in each letter as it would have it in LaTeX, which is not for Lean to know. -/
-def Style.fields (letters : List String) : Style :=
-  { Style.tex with letter := fun a => s!"\uE000{letters.idxOf a}\uE001" }
-
-/-- `tex`, which is in the style `Style.fields`, as a Python format string: its braces are
-doubled, to stand for themselves, and the marks around the place of a letter are braces. -/
-def formatString (tex : String) : String :=
-  tex.foldl (fun s c => match c with
-    | '{' => s ++ "{{" | '}' => s ++ "}}" | '\uE000' => s.push '{' | '\uE001' => s.push '}'
-    | c => s.push c) ""
+/-- The LaTeX style with the sentence letters as `latex` has them, and as they are where it has
+none: what LaTeX has for `φ` is not for this library to know, and whoever asks says. -/
+def Style.texWith (latex : String → Option String) : Style :=
+  { Style.tex with letter := fun a => (latex a).getD a }
 
 /-- Whether `A` is a formula of GL: it has no witness comparison. -/
 def isGL : Formula → Bool
@@ -153,14 +145,5 @@ def isGL : Formula → Bool
   | □_ ≺ □_ | □_ ≼ □_ => false
 
 end Formula
-
-/-- `s` as `String.quote` gives it, a string literal on one line, which is how the wrapper has
-what is long printed. A character that is written as it is is put there as a character, not as
-the string of it that `String.quote` makes of each, and that is most of them: of a large
-tableau, this takes a fifth of the time, which there is more than the tableau takes. -/
-def quote (s : String) : String :=
-  (s.foldl (fun quoted c =>
-    if c.toNat ≤ 31 || c = '"' || c = '\\' || c = '\x7f' then quoted ++ c.quoteCore (inString := true)
-    else quoted.push c) "\"").push '"'
 
 end Tableau

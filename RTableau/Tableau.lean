@@ -1,8 +1,6 @@
 import Std.Data.TreeMap
 import Std.Data.TreeSet
-import Std.Data.HashSet
 import RTableau.Model
-import RTableau.Deadline
 
 namespace Tableau
 
@@ -12,7 +10,7 @@ open Notation
 inductive Line
   | fml (i : Nat) (A : Formula)
   | rel (i j : Nat)
-  deriving DecidableEq, Ord, Hashable
+  deriving DecidableEq, Ord
 
 namespace Line
 
@@ -27,6 +25,8 @@ def priority : Line → Nat
   | fml _ (∼(_ ⋏ _)) | fml _ (_ ⋎ _) | fml _ (_ 🡒 _) | fml _ (_ 🡘 _) | fml _ (∼(_ 🡘 _)) => 2
   | fml _ (∼(□_ ≺ □_)) | fml _ (∼(□_ ≼ □_)) => 2
   | _ => 0
+
+def before (l m : Line) : Bool := l.priority ≤ m.priority
 
 instance : Repr Line := ⟨fun
   | fml i A, _ => s!"(.fml {i} {A.repr})"
@@ -59,24 +59,12 @@ def isClosed : Tree → Bool
   | closed .. | cycle .. => true
   | exhausted => false
 
-/-- The lines below the root of each open branch, oldest first, the branches from left to
-right. Like what prints a tree, it stops where the deadline has passed, for `within` to discard
-what it gives. -/
-def openBranches (t : Tree) : List (List Line) :=
-  if late () then [] else
-  match t with
-  | step _ new t => t.openBranches.map (new ++ ·)
-  | split _ n₁ t₁ n₂ t₂ => t₁.openBranches.map (n₁ ++ ·) ++ t₂.openBranches.map (n₂ ++ ·)
-  | closed .. | cycle .. => []
-  | exhausted => [[]]
-
 /-- `out`, and after it the lines `ls`, in the style `s`, as nodes of a `prooftree` of the
 `prooftrees` LaTeX package, each nested in the one above at depth `d` on, with what `inside`
 adds inside the last. A tree is printed onto the end of what is printed already: as a string
 of its own, put in the string of the node above, a node is copied once for each node above. -/
 def chain (s : Formula.Style) (ls : List Line) (d : Nat) (inside : String → String) (out : String) :
     String :=
-  if late () then out else
   match ls with
   | [] => inside out
   | l :: ls => chain s ls (d + 1) inside (out ++ s!"\n{"".pushn ' ' (2 * d)}[\{{l.tex s}}") ++ "]"
@@ -84,7 +72,6 @@ def chain (s : Formula.Style) (ls : List Line) (d : Nat) (inside : String → St
 /-- `out`, and after it the nodes below depth `d`, in the style `s`, with `close` under a closed
 branch. -/
 def tex (s : Formula.Style) (t : Tree) (d : Nat) (out : String) : String :=
-  if late () then out else
   match t with
   | step _ new t => chain s new d (tex s t (d + new.length)) out
   | split _ n₁ t₁ n₂ t₂ =>
@@ -95,7 +82,6 @@ def tex (s : Formula.Style) (t : Tree) (d : Nat) (out : String) : String :=
 /-- `out`, and after it the tree as a Lean term naming the constructors, each node on its own
 line at depth `d`. -/
 protected def repr (t : Tree) (d : Nat) (out : String) : String :=
-  if late () then out else
   let out := out ++ "\n" ++ "".pushn ' ' (2 * d)
   match t with
   | step l new t => t.repr (d + 1) (out ++ s!"(.step {repr l} {lines new}") ++ ")"
@@ -117,12 +103,6 @@ def edge : Formula → Option (Formula × Formula × Formula)
   | □A ≼ □B => some (□A ≼ □B, A, B)
   | _ => none
 
-/-- The comparisons among the lines `branch` at world `i`, as edges. -/
-def edges (branch : List Line) (i : Nat) : List (Formula × Formula × Formula) :=
-  branch.filterMap fun
-    | .fml k c => if k = i then edge c else none
-    | _ => none
-
 /-- Comparisons among `es` that lead from `□A` to `□B`, each comparing the second formula of
 the one before: none if `A` is `B`. A formula that has been left is not come back to. -/
 def path (es : List (Formula × Formula × Formula)) (A B : Formula) : Option (List Formula) :=
@@ -135,45 +115,42 @@ where
       es.findSome? fun (c, A', C) =>
         if A' = A then (go n (es.filter (·.2.1 ≠ A)) C).map (c :: ·) else none
 
-/-- A branch: its lines, and with them what the rules ask of it most, so that a rule looks up
-what it would otherwise go through every line for. What is kept for a world is in the order
-it came onto the branch. -/
+/-- A branch: its lines, kept as the rules ask about them, a formula by its world and a world by
+the worlds it sees and is seen by, so that a rule looks up what it would otherwise go through
+every line for. What is kept for a world is in the order it came onto the branch. -/
 structure Branch where
   lines : Std.TreeSet Line := {}
-  /-- The last of its worlds. -/
-  top : Nat := 0
+  /-- For a world, the formulas at it. -/
+  fmls : Std.TreeMap Nat (List Formula) := {}
   /-- For a world, the worlds it sees. -/
   sees : Std.TreeMap Nat (List Nat) := {}
   /-- For a world, the worlds that see it. -/
   seenBy : Std.TreeMap Nat (List Nat) := {}
-  /-- For a world, the boxed formulas and the comparisons at it: what a world it sees takes
-  from it. -/
-  kept : Std.TreeMap Nat (List Formula) := {}
 
 namespace Branch
 
 def has (b : Branch) (l : Line) : Bool := b.lines.contains l
 
+def formulas (b : Branch) (i : Nat) : List Formula := b.fmls.getD i []
+
 def below (b : Branch) (i : Nat) : List Nat := b.sees.getD i []
 
 def above (b : Branch) (i : Nat) : List Nat := b.seenBy.getD i []
-
-def keeps (b : Branch) (i : Nat) : List Formula := b.kept.getD i []
 
 /-- The branch with the line `l`. -/
 def add (b : Branch) (l : Line) : Branch :=
   if b.has l then b else
   let b := { b with lines := b.lines.insert l }
   match l with
-  | .rel i j =>
-    { b with top := max b.top (max i j), sees := b.sees.insert i (b.below i ++ [j]), seenBy := b.seenBy.insert j (b.above j ++ [i]) }
-  | .fml i A =>
-    match A with
-    | □_ | □_ ≺ □_ | □_ ≼ □_ => { b with kept := b.kept.insert i (b.keeps i ++ [A]) }
-    | _ => b
+  | .fml i A => { b with fmls := b.fmls.insert i (b.formulas i ++ [A]) }
+  | .rel i j => { b with sees := b.sees.insert i (b.below i ++ [j]), seenBy := b.seenBy.insert j (b.above j ++ [i]) }
 
-/-- A world not yet on the branch. -/
-def fresh (b : Branch) : Nat := b.top + 1
+/-- A world not yet on the branch. Worlds are numbered as they are started, each with a formula
+at it, so the next is as many as there are. -/
+def fresh (b : Branch) : Nat := b.fmls.size
+
+/-- The comparisons at world `i`, as edges. -/
+def edges (b : Branch) (i : Nat) : List (Formula × Formula × Formula) := (b.formulas i).filterMap edge
 
 /-- A world `i` where `A, i` and `¬A, i`, or `⊥, i`, are on the branch. The branch ends with
 the lines `new` and had no such world before them, so one of those lines is `⊥, i`, or one of
@@ -195,9 +172,8 @@ comparison, and only those are searched. -/
 def circle (b : Branch) (new : List Line) : Option (Nat × List Formula) :=
   new.findSome? fun
     | .fml i (□_ ≺ □_) | .fml i (□_ ≼ □_) =>
-      let es := (b.keeps i).filterMap edge
-      es.findSome? fun
-        | (□A ≺ □B, _, _) => (path es B A).map fun cs => (i, (□A ≺ □B) :: cs)
+      (b.edges i).findSome? fun
+        | (□A ≺ □B, _, _) => (path (b.edges i) B A).map fun cs => (i, (□A ≺ □B) :: cs)
         | _ => none
     | _ => none
 
@@ -270,74 +246,75 @@ def rule (l : Line) (branch : Branch) : Option Added :=
     | ∼(□B ≼ □C) =>
       if branch.fails i B || branch.holds i (□C ≺ □B) then none else two [.fml i ∼□B] [.fml i (□C ≺ □B)]
     | _ => none
-  /- `j` has what `i` keeps for the worlds it sees, the formula of a boxed formula and a
-  comparison as it is, and `r` is transitive. -/
+  /- `j` has the formulas of the boxed formulas at `i`, and its comparisons, and `r` is
+  transitive. -/
   | .rel i j => found <|
-      (branch.keeps i).map (fun | □B => .fml j B | A => .fml j A)
+      (branch.formulas i).filterMap (fun | □B => some (.fml j B) | A => (edge A).map fun _ => .fml j A)
         ++ (branch.above i).map (.rel · j) ++ (branch.below j).map (.rel i ·)
 
-/-- What the procedure makes of a tableau as it goes: its tree, or no more than whether it
-closes. What is below a rule is made by the procedure, and of a rule that branches, what is
-below the second branch only if it is asked for. -/
+/-- What the procedure makes of a tableau as it goes: its tree, to print; no more than whether
+it closes; or its open branches, for the models they describe. What is below a rule is made by
+the procedure, and of a rule that branches, what is below the second branch only if it is
+asked for. -/
 class Made (α : Type) where
-  /-- Of a branch that ends: a `closed`, `cycle` or `exhausted` tree. -/
-  leaf : Tree → α
+  /-- Of a branch that ends, as a `closed`, `cycle` or `exhausted` tree. -/
+  leaf (ends : Tree) (branch : Branch) : α
   step (line : Line) (new : List Line) (below : α) : α
   split (line : Line) (new₁ : List Line) (below₁ : α) (new₂ : List Line) (below₂ : Unit → α) : α
 
 instance : Made Tree where
-  leaf t := t
+  leaf t _ := t
   step := .step
   split l n₁ t₁ n₂ t₂ := .split l n₁ t₁ n₂ (t₂ ())
 
 /-- Whether the tableau closes, as `Tree.isClosed` has it of the tree, but with nothing made to
 the right of a branch that is open: the tableau is open then, whatever is there. -/
 instance : Made Bool where
-  leaf t := t.isClosed
+  leaf t _ := t.isClosed
   step _ _ c := c
   split _ _ c₁ _ c₂ := c₁ && c₂ ()
 
-/-- The order of expansion. -/
-def Line.before (l m : Line) : Bool := l.priority ≤ m.priority
+/-- The open branches, from left to right. -/
+instance : Made (List Branch) where
+  leaf t b := if t.isClosed then [] else [b]
+  step _ _ bs := bs
+  split _ _ bs₁ _ bs₂ := bs₁ ++ bs₂ ()
 
 /-- The procedure below `branch` once the lines `new` are added to it and to `todo`, which is
 in the order of expansion: close if there is a clash, or a circle of comparisons, else expand
 the first line of `todo`, until none is left. The branch had no clash and no circle before
-`new`, or it would have closed, so they are looked for only where `new` can have made one. It
-asks, each time, whether the deadline has passed, and stops there if so: `within` discards
-what it made. -/
+`new`, or it would have closed, so they are looked for only where `new` can have made one. -/
 partial def expand [Made α] [Inhabited α] (branch : Branch) (new todo : List Line) : α :=
-  if late () then Made.leaf .exhausted else
   let branch := new.foldl .add branch
-  if let some (i, A) := branch.clash new then Made.leaf (.closed i A) else
-  if let some (i, cs) := branch.circle new then Made.leaf (.cycle i cs) else
+  if let some (i, A) := branch.clash new then Made.leaf (.closed i A) branch else
+  if let some (i, cs) := branch.circle new then Made.leaf (.cycle i cs) branch else
   /- The lines of `todo` are older than those of `new`, and come first among their like. -/
   next branch (todo.merge (new.mergeSort Line.before) Line.before)
 where
   next (branch : Branch) : List Line → α
-    | [] => Made.leaf .exhausted
+    | [] => Made.leaf .exhausted branch
     | l :: todo =>
       match rule l branch with
       | some (.one new) => Made.step l new (expand branch new todo)
       | some (.two n₁ n₂) => Made.split l n₁ (expand branch n₁ todo) n₂ fun _ => expand branch n₂ todo
       | none => next branch todo
 
+/-- What the procedure makes of the tableau for `A`: of what's below `¬A, 0`. -/
+def made (α : Type) [Made α] [Inhabited α] (A : Formula) : α := expand {} [.fml 0 ∼A] []
+
+/-- Whether the tableau for `A` closes: `A` is a theorem of R⁻, and of GL if it has no
+comparison, if it does, and not a theorem if it doesn't. No more of the tableau is built than
+its first open branch, if it has one. -/
+def closes (A : Formula) : Bool := made Bool A
+
 -- The model that an open branch describes: its worlds as a tree, each with the sentence
 -- letters the branch has there and an order that the comparisons it has there allow.
 
-/-- The worlds that the rules for `¬□` and `◇` started from world `i`. The other worlds that
-see one of them are older than `i`: they are those that see `i`, by transitivity. -/
-def started (branch : List Line) (i : Nat) : List Nat :=
-  branch.filterMap fun
-    | .rel k j => if k = i && branch.all (fun | .rel m n => n ≠ j || m ≤ i | _ => true) then some j else none
-    | _ => none
-
-/-- An order that satisfies the comparisons on the `branch` at world `i`, which have no circle:
-the formulas whose boxes they compare, `A` for `□A`, each as early as they allow. A formula is
-after the first formula of each strict comparison it is the second of, and no earlier than that
-of each other one, which as many rounds as there are formulas see to. -/
-def witnessed (branch : List Line) (i : Nat) : List (List Formula) :=
-  let es := edges branch i
+/-- An order that satisfies the comparisons `es` of a world, which have no circle: the formulas
+whose boxes they compare, `A` for `□A`, each as early as they allow. A formula is after the
+first formula of each strict comparison it is the second of, and no earlier than that of each
+other one, which as many rounds as there are formulas see to. -/
+def witnessed (es : List (Formula × Formula × Formula)) : List (List Formula) :=
   let formulas := (es.flatMap fun (_, A, B) => [A, B]).eraseDups
   let round (when : List (Formula × Nat)) : List (Formula × Nat) :=
     when.map fun (B, n) => (B, es.foldl (fun n (c, A, B') =>
@@ -348,25 +325,32 @@ def witnessed (branch : List Line) (i : Nat) : List (List Formula) :=
     | [] => none
     | together => some together
 
-namespace Model
-
-/-- The model that the open `branch` describes, from world `i` down, as the completeness of the
+/-- The model that an open branch describes, from world `i` down, as the completeness of the
 rules has it: the worlds that each world started below it, the letters that the branch has at a
 world holding there and no others, and at each world an order that satisfies the comparisons
-the branch has there. What is on the branch is true in it. -/
-partial def ofBranch (branch : List Line) (i : Nat := 0) : Model where
-  letters := (branch.filterMap fun
-    | .fml k (.atom a) => if k = i then some a else none
-    | _ => none).eraseDups
-  order := (witnessed branch i).map (·.map fun A => toString (□A))
-  sees := (started branch i).map fun j => ofBranch branch j
+the branch has there. What is on the branch is true in it. The model's first world is at
+`place`, below the one at `above`. -/
+partial def Branch.worlds (b : Branch) (i : Nat := 0) (place : Nat := 0) (above : Option Nat := none) :
+    List World :=
+  /- The worlds that `i` started: of those that see one of them, it is the last. -/
+  let started := (b.below i).filter fun j => (b.above j).max? == some i
+  let below := started.foldl (fun ws j => ws ++ b.worlds j (place + 1 + ws.length) (some place)) []
+  { above, last := place + below.length
+    letters := (b.formulas i).filterMap fun | .atom a => some a | _ => none
+    order := witnessed (b.edges i) } :: below
 
-/-- The model without the orders that order nothing: those of one list, which only put what is
-in it before what is not. A branch asks that of no world, so its model can do without. -/
-partial def plain (m : Model) : Model :=
-  { m with order := if m.order.length ≤ 1 then [] else m.order, sees := m.sees.map plain }
-
-end Model
+/-- The models that the open branches of the tableau for `A` describe, the branches from left
+to right: none if the tableau closes, and one for branches that describe the same. Each is a
+countermodel, a model of R⁻ at whose first world `A` fails, and of a sentence of GL a model of
+GL: a finite tree, read as the transitive order it generates. A letter holds at a world if the
+branch has it there. The boxed formulas that come to hold at a world are witnessed in an order
+that the comparisons the branch has there allow, and the model has an order only at a world
+where that sets some of those before others. -/
+def models (A : Formula) : List Worlds :=
+  /- Branches that describe the same are often most of them, and are told apart before their
+  orders are worked over, which takes longer than the rest. -/
+  let described := ((made (List Branch) A).map (·.worlds.toArray)).eraseDups
+  (described.map fun ws => Worlds.plain (Worlds.trimmed ws)).eraseDups
 
 end Tableau
 
@@ -379,44 +363,12 @@ namespace Tableau
 
 open Notation
 
-def of (A : Formula) : Tableau := ⟨A, expand {} [.fml 0 ∼A] []⟩
-
-/-- Whether the tableau for `A` closes: `(of A).tree.isClosed`, with no more of it built than
-its first open branch, if it has one. -/
-def closes (A : Formula) : Bool := expand {} [.fml 0 ∼A] []
+def of (A : Formula) : Tableau := ⟨A, made Tree A⟩
 
 /-- The tableau as a `prooftree` of the `prooftrees` LaTeX package, in the LaTeX style `s`. -/
 def tex (t : Tableau) (s : Formula.Style := .tex) : String :=
   Tree.chain s [.fml 0 ∼t.sentence] 1 (t.tree.tex s 2) "\\begin{prooftree}{not line numbering}"
     ++ "\n\\end{prooftree}\n"
-
-/-- The models that the tableau's open branches describe, the branches from left to right: none
-if the tableau closed, and one for branches that describe the same. Each is a countermodel, a
-model of R⁻ at whose first world the sentence fails, and of a sentence of GL a model of GL: a
-finite tree, read as the transitive order it generates. A letter holds at a world if the branch
-has it there. The boxed formulas that come to hold at a world are witnessed in an order that
-the comparisons the branch has there allow, and the model has an order only at a world where
-that sets some of those before others. It stops, at any branch, if the deadline has passed. -/
-def models (t : Tableau) : List Model :=
-  (t.tree.openBranches.foldl (fun (found, seen) branch =>
-    if late () then (found, seen) else
-    let m := (Model.ofBranch (.fml 0 ∼t.sentence :: branch)).trimmed.plain
-    if seen.contains m.lean then (found, seen) else (found.push m, seen.insert m.lean))
-    ((#[] : Array Model), ({} : Std.HashSet String))).1.toList
-
-/-- The tableau's `models`, each as a Lean term. -/
-def modelsLean (t : Tableau) : List String := t.models.map (·.lean)
-
-/-- The tableau's `models`, each as a tree of the `forest` LaTeX package, in the LaTeX style
-`s`. -/
-def modelsTex (t : Tableau) (s : Formula.Style := .tex) : List String := t.models.map (·.tex s)
-
-/-- The tableau's sentence letters, with a space between them, and on the lines after that the
-LaTeX that `print` gives of the tableau, in a LaTeX style, as a Python format string with a
-replacement field for each letter, `{0}` for the first: what the wrapper asks for, to put in
-each letter as LaTeX has it, `\varphi` for `φ`. -/
-def format (t : Tableau) (print : Tableau → Formula.Style → String) : String :=
-  " ".intercalate t.sentence.letters ++ "\n" ++ Formula.formatString (print t (.fields t.sentence.letters))
 
 /-- What the tableau shows. A closed tableau is a proof, and an open one a refutation: the
 rules are complete for R⁻, and for a sentence of GL they are GL's. -/
@@ -430,29 +382,5 @@ def claim (t : Tableau) : String :=
 /-- `t` as a Lean file defining it as `t`. -/
 def lean (t : Tableau) : String :=
   t.tree.repr 2 s!"import RTableau\n\n/-- {t.claim} -/\ndef t : Tableau where\n  sentence := {t.sentence.repr}\n  tree :=" ++ "\n"
-
-/-- Prints the tableau for the sentence `s`, as a Lean file or as `print` has it, or fails with
-`s`'s parse error: what the wrapper has Lean evaluate, of a sentence, for all that it wants of
-its tableau. With `ms`, the tableau is to be built and printed within that many milliseconds:
-it fails with `outOfTime` if that takes longer, and the building stops there. -/
-def decide (s : String) (print : Tableau → String := lean) (ms : Nat := 0) : IO Unit := do
-  let A ← IO.ofExcept (Formula.parse s)
-  IO.print (← within ms fun _ => print (of A))
-
-/-- Prints whether the tableau for the sentence `s` closes, `true` or `false`, or fails with
-`s`'s parse error. No more of the tableau is built than its first open branch, if it has one:
-a sentence that is not a theorem is often known not to be long before its tableau would be
-done. `ms` is as for `decide`. -/
-def closed (s : String) (ms : Nat := 0) : IO Unit := do
-  let A ← IO.ofExcept (Formula.parse s)
-  IO.print (← within ms fun _ => closes A)
-
-/-- Prints the sentence letters of the sentence `s`, with a space between them, and on the next
-line `s` in LaTeX, as a Python format string with a replacement field for each letter, as
-`format` gives the LaTeX of a tableau, or fails with `s`'s parse error. No tableau is built for
-it. -/
-def sentenceTex (s : String) : IO Unit := do
-  let A ← IO.ofExcept (Formula.parse s)
-  IO.print (" ".intercalate A.letters ++ "\n" ++ Formula.formatString (A.render (.fields A.letters)))
 
 end Tableau
