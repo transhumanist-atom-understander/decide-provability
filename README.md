@@ -46,30 +46,22 @@ it has a letter that no sentence has, or something in an order that is not a box
 
 A sentence letter is printed as it is, in LaTeX too, so one that is LaTeX is as LaTeX has it:
 `\varphi`, or `p_{1}`. What the LaTeX is for `φ` is not for this library to know. The wrapper
-knows, and asks for two things. `#eval Tableau.letters A` prints the sentence letters of `A`,
-each once, with a space between them. `#eval Tableau.decide A (·.format fun t s => t.tex s)`
-prints the `prooftree` as a Python format string: the place of each letter among those, `{0}`
-for the first, where the letter would be, and the braces that are LaTeX's doubled. The wrapper
-turns each letter into LaTeX and formats the string with them. `fun t s => t.modelsTex s` and
-the like take the place of `fun t s => t.tex s`: `s` is how to spell the connectives and the
-letters, a `Formula.Style`. `#eval Tableau.sentenceTex A` prints such a format string for the
-sentence alone, and builds no tableau for it. `#eval Tableau.model m (·.format)` prints the
-letters of the model `m`, with a space between them, and on the lines after that such a format
-string for its tree.
+knows, and asks for the letters with the LaTeX. `#eval Tableau.decide A (·.format fun t s => t.tex s)`
+prints the sentence letters of `A`, each once, with a space between them, and on the lines
+after that the `prooftree` as a Python format string: the place of each letter among those,
+`{0}` for the first, where the letter would be, and the braces that are LaTeX's doubled. The
+wrapper turns each letter into LaTeX and formats the string with them. `fun t s => t.modelsTex s`
+and the like take the place of `fun t s => t.tex s`: `s` is how to spell the connectives and
+the letters, a `Formula.Style`. `#eval Tableau.sentenceTex A` prints the letters and, on the
+next line, such a format string for the sentence alone, and builds no tableau for it.
+`#eval Tableau.model m (·.format)` prints the letters of the model `m` and, on the lines after
+that, such a format string for its tree. What is long is asked for quoted, with `Tableau.quote`,
+which is `String.quote`, faster: the REPL is slow to give back many lines.
 
-What the wrapper asks for most has a name, since the REPL takes longer to read a request than to
-build a small tableau, and twice as long if a function is written out in it.
-`#eval Tableau.decide A Tableau.Quoted.tex` prints the letters of `A`, and on the lines after
-them the format string of its `prooftree`, all as one string literal, quoted, which is on one
-line; `Tableau.Quoted.lean`, `modelsLean` and `modelsTex` are the like, and
-`Tableau.Model.Quoted.lean` and `format` those for a model. `#eval Tableau.sentenceFormat A`
-prints the letters of `A` and, on the next line, what `Tableau.sentenceTex` prints.
-
-`#eval Tableau.closed A` prints whether the tableau for `A` closes, `true` or `false`. It is the
-same procedure, but it keeps no tree, and it stops at the first branch that stays open: the
-tableau is open then, whatever is to the right of that branch. So a sentence that is not a
-theorem is often known not to be long before its tableau is built, and one whose tableau is
-too large to build may be settled all the same.
+`#eval Tableau.closed A` prints whether the tableau for `A` closes, `true` or `false`. It is
+the same procedure, but it keeps no tree, and it stops at the first branch that stays open: the
+tableau is open then, whatever is to the right of that branch. A sentence that is not a theorem is often known not to be long before its tableau would
+be done, and one whose tableau is too large to build may be settled all the same.
 
 The REPL is required at the tag for this project's toolchain, so the two move together, and is
 built here as the executable `repl`, with the library linked in. The REPL interprets the Lean it
