@@ -4,7 +4,9 @@ Priest-style labelled tableaux for sentences with witness comparisons: those of 
 Solovay's R⁻, the logic of Rosser sentences, which is GL (Gödel–Löb provability logic) with
 `□A ≺ □B` and `□A ≼ □B`. The tableaux are those of Priest's *An Introduction to Non-Classical
 Logic* §1.4 and §2.4, with the rule for `¬□` that makes them GL tableaux and rules for the
-comparisons. It is a Lean library, `RTableau`, that the Python package `rtableau` of
+comparisons. A box can be that of one of [several systems](#several-systems), `□₁A` and `□₂A`,
+with nothing assumed of how they stand to each other, and a comparison is then of two boxed
+formulas of whatever systems. It is a Lean library, `RTableau`, that the Python package `rtableau` of
 [wrap-provability](https://github.com/transhumanist-atom-understander/wrap-provability) uses;
 use it from there. It depends on nothing but Lean and the
 [Lean REPL](https://github.com/augustepoiroux/repl), so it builds in half a minute, the library
@@ -23,7 +25,12 @@ it as `t`, or fails with `A`'s parse error: a sentence letter is any run of char
 than whitespace, parentheses and the connectives, `¬ □ ◇ ⊡` bind tightest, then `≺` and `≼`,
 then `∧`, `∨`, `→`, `↔`, each associating to the right, `⊤` is read as `¬⊥` and `⊡A` as
 `A ∧ □A`. What `≺` and `≼` compare must be written as boxed formulas: `□p ≺ □q ∧ r` is
-`(□p ≺ □q) ∧ r`, and `¬□p ≺ □q` doesn't parse, but `¬(□p ≺ □q)` does.
+`(□p ≺ □q) ∧ r`, and `¬□p ≺ □q` doesn't parse, but `¬(□p ≺ □q)` does. Subscript digits straight
+after `□`, `◇` or `⊡` are the number of its [system](#several-systems): `□₁p`, `◇₂p`, `⊡₁₂p`.
+Those straight after `≺` or `≼` are the system of the two boxes it compares, which are written
+with it or with none, so `□p ≺₁ □q` is `□₁p ≺ □₁q`, and `□₂p ≺₁ □q` doesn't parse. A sentence
+letter can have subscript digits in it, as `C₁` does, but not right after a box: `□₁p` is not
+the box of a letter `₁p`.
 
 `Tableau.decide` takes a second argument, what to print of the tableau in place of the file.
 `#eval Tableau.decide A (·.tex)` prints the tableau as a `prooftree` of the `prooftrees` LaTeX
@@ -36,7 +43,8 @@ the tableau closed; with `·.modelsLean` in place of `·.modelsTex`, each as a L
 it, which stands for the transitive order that generates, and by each world what holds there:
 its sentence letters, and the order in which the boxed formulas that first hold there are
 witnessed. The boxed formulas are named `b₁`, `b₂` and so on there and spelled out below the
-worlds, to keep the drawing narrow. Each is a countermodel.
+worlds, to keep the drawing narrow. An arrow to a world of a numbered
+[system](#several-systems) has the number by it. Each is a countermodel.
 
 `#eval Tableau.satisfied A m` prints whether the sentence `A` holds in the model `m`, a Lean
 term, and builds no tableau: `#eval Tableau.satisfied "□p → p" {}` prints `false`, so `□p → p`
@@ -89,7 +97,8 @@ request. Asking costs nothing that shows in the time a tableau takes.
     {"messages": [{"severity": "info", "data": "import RTableau\n\n/-- □(□¬⊥ ≺ □⊥) is a theorem of R⁻ -/\ndef t : Tableau where ..."}], "env": 1}
 
 The file says what its tableau shows: that the sentence is a theorem of R⁻, or of GL if it has
-no comparison; or that it is not a theorem of R⁻, or of GL.
+no comparison; or that it is not a theorem of R⁻, or of GL. Where its boxes are of more than
+one system, it says CS for GL, and R⁻ over CS for R⁻.
 
 ## The tableau
 
@@ -116,6 +125,78 @@ other, so whichever comes second finds the first. Lines are expanded in order of
 except that rules that don't branch go before the rules for `¬□` and `◇`, which start a new
 world, and those before rules that branch. Branching rules add their lines even when they are
 already there; the other rules only add lines that are new.
+
+With boxes of [several systems](#several-systems), a world sees another for a system, `irₐj`,
+and the rules are those, for each system, with one in place of transitivity:
+
+    □ₐA, i   irₐj  ⟹  A, j
+    ¬□ₐA, i        ⟹  irₐj,  ¬A, j,  □ₐA, j     j new
+    irᵦj   jrₐk    ⟹  irₐk
+
+## Several systems
+
+`□₁A` says that `A` is provable in system 1, `□₂A` that it is in system 2, and so on for any
+number; `□A`, with none, is the box of a system of its own, system 0, so `□₀A` is `□A`. The
+systems are as in Critch's *Modal Fixpoint Cooperation without Löb's Theorem*, where each of
+three agents has its own proof system extending Peano Arithmetic, `□_A`, `□_B` and `□_C`: here
+they are numbered. Nothing is assumed of how they stand to each other, so `□₁p → □₂p` is not a
+theorem, nor `□₁⊥ → □₂⊥`. What is assumed is what holds of any systems that extend arithmetic:
+each box is a box of GL, and what one system proves, every system proves that it proves,
+
+    □ₐA → □ᵦ□ₐA
+
+since that `A` is provable in a system is a true Σ₁ sentence, and each system proves those.
+That logic is CS, of Carlson and Smoryński, as Artemov and Beklemishev's *Provability logic*
+(Handbook of Philosophical Logic, vol. 13, §8.1) has it for two boxes: it holds of any two
+systems, and by a theorem of Smoryński's there are two of which nothing more holds.
+
+A sentence that all of the systems prove is one that each proves that all prove, by that axiom,
+so the conjunction `□₁A ∧ □₂A ∧ □₃A` is a box of GL too, with Löb's theorem: it is Critch's
+`□_E`, and no connective is needed for it. His theorem is that three agents each of whom
+cooperates if its own system proves that everyone cooperates if all three systems prove that
+everyone does, all cooperate. With `E` for `A ∧ B ∧ C` and `T` for `□₁E ∧ □₂E ∧ □₃E → E`, the
+tableau closes for
+
+    H ∧ □₁H ∧ □₂H ∧ □₃H → E      where H is (□₁T → A) ∧ (□₂T → B) ∧ (□₃T → C)
+
+and doesn't close without `□₃H`: what the agents are has to be provable in each system, and
+the model it gives then has one world below the first, for system 3.
+
+### The models
+
+A model is a finite tree, as a model of GL is, each of whose worlds, but the first, is of one
+system: the worlds above see it for that system and for no other. So `□ₐA` holds at a world if
+`A` holds at every world below it that is of system `a`. A boxed formula that holds at a world
+still holds at every world below, of whatever system, which is the axiom above, and it is
+witnessed at the world where it first holds. These are Carlson's models of CS, a model of GL
+with a set of worlds for each box, taken as trees with the sets disjoint; the logic is complete
+for his (Artemov and Beklemishev, Theorem 108), and the rules here are sound for those and
+complete for these, so it is complete for these too.
+
+The rule in place of transitivity is what that says of the tableau: `k` is of system `a`, since
+`j` sees it for `a`, so `i`, above `j`, sees it for `a` as well, whatever system `j` is of.
+With `b` the same as `a` it is transitivity. The worlds of a branch then form such a tree: a
+world is of the system that the rule for `¬□ₐ` or `◇ₐ` started it for, and every world above
+sees it for that one. The rule for `¬□ₐA` adds `□ₐA` to the new world, as GL's does, and a
+branch on which a world of system `a` below it has `¬A` again closes, so a branch ends.
+
+### Comparisons of two systems
+
+A comparison is of two boxed formulas, of the same system or of two: `□₁A ≺ □₂B` says that
+`□₁A` is witnessed before `□₂B` is, in arithmetic that system 1 has a proof of `A` smaller than
+any proof that system 2 has of `B`. The boxed formulas of all the systems that hold at a world
+are in one order there, as those of one system are, so the [rules for
+comparisons](#witness-comparisons) are the same, a world that sees another being one that sees
+it for any system: a comparison persists to every world below, and is traced back to the world
+that started the one it is at. The axioms are those of R⁻ for boxed formulas of any systems,
+with a comparison that holds provable in each system, and all of them hold in arithmetic, of
+any systems that extend it.
+
+That the rules are complete for the models is argued [as for one
+system](#why-they-are-complete), with nothing in the argument that turns on the systems. That
+the models are all there is to the arithmetic of comparisons between systems is not claimed:
+for boxes alone that is Smoryński's theorem, for comparisons of one system Guaspari and
+Solovay's, and for the two together there seems to be nothing published.
 
 ## Witness comparisons
 
@@ -203,12 +284,17 @@ sentence letter, has 9,500 branches and 26,000 lines.
 A model is a Lean term of the type `Tableau.Model`, a world and the worlds below it:
 
     { sees := [{ letters := ["p"], order := [["□q"], ["□p", "□r"]] }, {}] }
+    { sees := [{ system := 1, letters := ["p"], sees := [{ system := 2 }] }] }
 
 `letters` are the sentence letters that hold at the world; `sees` is the worlds just below it,
 each such a term; and `order` is for the boxed formulas that first hold at the world, written as
 in a sentence: those of a list are witnessed together, before those of the next list, and those
 in no list after them all, together. A field that is left out is empty, so `{}` is a world where
 no letter holds, with no world below, and that is a model: the one where `□p → p` fails.
+`system` is the number of the [system](#several-systems) that the world is of, 0 if it is left
+out: the worlds above see it for that system, so `□₁A` is about the worlds below that have
+`system := 1`, and `□A` about those that have none. The second model above is the one where
+`□₁p → □₁□₂p` fails. The system of the first world doesn't matter.
 
 The tree is read as the transitive order it generates. A boxed formula holds at a world if its
 formula holds at every world below it, so from the world where it first holds on down, and it
@@ -218,8 +304,9 @@ holds at a world if `□A` holds there and `□B` doesn't, or was witnessed afte
 if `□A` holds there and `□B` doesn't, or wasn't witnessed before it. An order says nothing of a
 boxed formula that doesn't first hold at its world, whatever is written there.
 
-That is all a model of R⁻ is, [as above](#why-they-are-complete), so every term of the type is
-one, and there is nothing to check of a model before asking what holds in it: a sentence that
+That is all a model of R⁻ is, [as above](#why-they-are-complete), so every term of the type
+with worlds of one system is one, and one with worlds of several is a model of the axioms for
+[several systems](#several-systems), and there is nothing to check of a model before asking what holds in it: a sentence that
 doesn't hold at the first world of one is not a theorem of R⁻. A model can be written by hand,
 then, and `Tableau.satisfied` asked whether it is a countermodel, where that is easier than
 building the tableau, or the tableau is too large to build. What holds is worked out for all
@@ -244,6 +331,8 @@ is looked for. Each of its `letters` is a sentence that is to hold at that world
 the letter does and `"¬p"` that it doesn't, or any other sentence; and its `order` is to be
 that of the boxed formulas in it, those of a list no later than each other and before those of
 the next, where they first hold there. A world with nothing written is left to the search.
+The system of each world is the frame's: `{ sees := [{ system := 1 }, { system := 2 }] }` is a
+frame of a world that sees one for system 1 and one for system 2.
 `#eval Tableau.modelOn "◇(□p ≺ □q) ∧ ◇(□q ≺ □p)" { sees := [{}, {}] }` prints a model with
 one order at one of the two worlds below and the other at the other, and on `{ sees := [{}] }`
 it prints nothing. It takes what to print of the model, as `Tableau.model` does, and the time
