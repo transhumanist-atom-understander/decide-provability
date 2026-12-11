@@ -21,7 +21,7 @@ inductive Formula
   | prec (a : Nat) (A : Formula) (b : Nat) (B : Formula)
   /-- `□ₐA ≼ □ᵦB`: `□ₐA` is witnessed, and `□ᵦB` is not witnessed before it. -/
   | preceq (a : Nat) (A : Formula) (b : Nat) (B : Formula)
-  deriving DecidableEq, Hashable
+  deriving DecidableEq, Ord, Hashable
 
 instance : Coe String Formula := ⟨.atom⟩
 
@@ -103,7 +103,8 @@ structure Style where
   letter : String → String := id
 
 def Style.unicode : Style :=
-  { neg := "¬", box := ("□" ++ subscript ·), dia := ("◇" ++ subscript ·), sees := ("r" ++ subscript ·), bot := "⊥", and := " ∧ ", or := " ∨ ", imp := " → ", iff := " ↔ ",
+  { neg := "¬", bot := "⊥", and := " ∧ ", or := " ∨ ", imp := " → ", iff := " ↔ ",
+    box := ("□" ++ subscript ·), dia := ("◇" ++ subscript ·), sees := ("r" ++ subscript ·),
     prec := " ≺ ", preceq := " ≼ " }
 
 def Style.tex : Style :=
@@ -160,17 +161,10 @@ where
     | ∼A | □[_]A | ◇[_]A => all A
     | A ⋏ B | A ⋎ B | A 🡒 B | A 🡘 B | □[_]A ≺ □[_]B | □[_]A ≼ □[_]B => all A ++ all B
 
-/-- The LaTeX style for a Python format string: in place of a sentence letter, its place among
-`letters`, between marks that `formatString` makes the braces of a replacement field. Python can then
-put in each letter as it would have it in LaTeX, which is not for Lean to know. -/
-def Style.fields (letters : List String) : Style :=
-  { Style.tex with letter := fun a => s!"\uE000{letters.idxOf a}\uE001" }
-
-/-- `tex`, which is in the style `Style.fields`, as a Python format string: its braces are
-doubled, to stand for themselves, and the marks around the place of a letter are braces. -/
-def formatString (tex : String) : String :=
-  tex.foldl (fun s c => s ++ match c with
-    | '{' => "{{" | '}' => "}}" | '\uE000' => "{" | '\uE001' => "}" | c => c.toString) ""
+/-- The LaTeX style with the sentence letters as `latex` has them, and as they are where it has
+none: what LaTeX has for `φ` is not for this library to know, and whoever asks says. -/
+def Style.texWith (latex : String → Option String) : Style :=
+  { Style.tex with letter := fun a => (latex a).getD a }
 
 /-- Whether `A` has no witness comparison: it is a formula of GL, if its boxes are all of one
 system. -/
@@ -180,8 +174,9 @@ def isGL : Formula → Bool
   | A ⋏ B | A ⋎ B | A 🡒 B | A 🡘 B => A.isGL && B.isGL
   | □[_]_ ≺ □[_]_ | □[_]_ ≼ □[_]_ => false
 
-/-- The systems of `A`'s boxes, each once, in the order they first come in. -/
-def systems (A : Formula) : List Nat := (all A).eraseDups
+/-- The systems of `A`'s boxes, each once, from the least number, 0 being the system of the box
+that is written with none. -/
+def systems (A : Formula) : List Nat := (all A).eraseDups.mergeSort
 where
   all : Formula → List Nat
     | atom _ | ⊥ => []
