@@ -16,6 +16,10 @@ The rules for comparisons are complete for R⁻, [as set out below](#why-they-ar
 tableau closes if its sentence is a theorem of R⁻ and doesn't if it is not, and then each open
 branch describes a countermodel. For a sentence of GL, one with no comparison, the rules that
 apply are GL's, so its tableau closes if it is a theorem of GL and doesn't if it is not.
+That is a theorem about the rules. What one tableau shows of its sentence is proved from the
+tableau, by Lean, in
+[verify-provability](https://github.com/transhumanist-atom-understander/verify-provability),
+which reads the Lean file of the tableau.
 
 The wrapper runs that REPL in this project, with `RTableau` imported once, and has it evaluate
 Lean. `#eval Tableau.decide A` prints the tableau for the sentence `A` as a Lean file, defining
@@ -68,7 +72,8 @@ a sentence of a line, that takes a tenth of a millisecond, where the REPL takes 
 milliseconds to evaluate anything at all. The Lean file is a record of the tableau, which
 `#eval IO.print t.tex` and the like can be added to, but Lean builds a tableau much faster than
 it reads the file of one: it takes far longer to elaborate the definition of `t` than to work
-out what it defines. So there is nothing to gain by keeping the file to read again.
+out what it defines. So there is nothing to gain by keeping the file to read again, and it is
+the verifier that reads it, to check the tableau.
 
 A tableau can be too large to build, and `Tableau.decide` takes the time it has for one, in
 milliseconds: `#eval Tableau.decide A (·.tex) (ms := 1000)` fails with `out of time` if the
