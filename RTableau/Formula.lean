@@ -185,6 +185,19 @@ where
     | A ⋏ B | A ⋎ B | A 🡒 B | A 🡘 B => all A ++ all B
     | □[a]A ≺ □[b]B | □[a]A ≼ □[b]B => a :: all A ++ b :: all B
 
+/-- The conditional from `premises` to `conclusion`, with the premises taken to be true and
+provable: their conjunction, and its box for each system that the premises and the conclusion
+have boxes of, or for the system of the box written with none if they have no box. With no
+premises it is `conclusion`. -/
+def argument (premises : List Formula) (conclusion : Formula) : Formula :=
+  let conj (As : List Formula) := As.dropLast.foldr (· ⋏ ·) (As.getLastD ∼⊥)
+  match premises with
+  | [] => conclusion
+  | _ =>
+    let given := conj premises
+    let systems := match (given ⋏ conclusion).systems with | [] => [0] | systems => systems
+    conj (given :: systems.map (□[·]given)) 🡒 conclusion
+
 end Formula
 
 end Tableau

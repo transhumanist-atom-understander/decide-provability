@@ -40,8 +40,10 @@ transitive order that generates, and by each world what holds there: its sentenc
 the order in which the boxed formulas that first hold there are witnessed. The boxed formulas
 are named `b₁`, `b₂` and so on there and spelled out below the worlds, to keep the drawing
 narrow. An arrow to a world of a numbered [system](#several-systems) has the number by it. Each
-is a countermodel. `sentence_tex` is the sentence alone, in LaTeX, `letters` its sentence
-letters, each once, and `systems` the numbers of the systems of its boxes, from the least.
+is a countermodel. `sentence_tex` is the sentence alone, in LaTeX, and `letters` its sentence
+letters, each once. `argument` is the sentence that says `sentence` follows from `premises`, a
+list of sentences taken to be true and provable: the conditional to it from their conjunction
+and the box of that for each [system](#several-systems) they and it have boxes of.
 
 A sentence letter is any run of characters other than whitespace, parentheses and the
 connectives, `¬ □ ◇ ⊡` bind tightest, then `≺` and `≼`, then `∧`, `∨`, `→`, `↔`, each

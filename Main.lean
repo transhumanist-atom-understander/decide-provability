@@ -7,7 +7,8 @@ its input ends.
 
 A request is an object. `ask` says what is asked: of the tableau for `sentence`, whether it is
 `closed`, its `tex`, its `lean` file, or the `models_lean` or `models_tex` of its open branches;
-the `sentence_tex` of `sentence`, its `letters`, or the `systems` of its boxes, as numbers; of `model`, a Lean term, whether `sentence`
+the `sentence_tex` of `sentence`, or its `letters`; the `argument` from `premises`, a list of
+sentences, to `sentence`, which is the sentence that says it follows from them; of `model`, a Lean term, whether `sentence`
 is `satisfied` by it, its `model_tex`, or its `model_letters`; or a `model_on` it, as a frame,
 of `sentence`. `latex`, where LaTeX is asked for, is an object that has, for a sentence letter,
 what to print for it: a letter it doesn't have is printed as it is.
@@ -33,7 +34,9 @@ def answer (request : Json) : Except String Json := do
   | "models_tex" => return toJson ((models (← sentence)).map (Worlds.tex · style))
   | "sentence_tex" => return toJson ((← sentence).render style)
   | "letters" => return toJson (← sentence).letters
-  | "systems" => return toJson (← sentence).systems
+  | "argument" =>
+    let premises ← (← request.getObjValAs? (List String) "premises").mapM Formula.parse
+    return toJson (toString (Formula.argument premises (← sentence)))
   | "satisfied" => return toJson (Worlds.satisfies (← (← model).worlds) (← sentence))
   | "model_tex" => return toJson (Worlds.tex (← (← model).worlds) style)
   | "model_letters" => return toJson (Worlds.alphabet (← (← model).worlds))
