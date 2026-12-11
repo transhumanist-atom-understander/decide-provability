@@ -19,7 +19,7 @@ apply are GL's, so its tableau closes if it is a theorem of GL and doesn't if it
 That is a theorem about the rules. What one tableau shows of its sentence is proved from the
 tableau, by Lean, in
 [verify-provability](https://github.com/transhumanist-atom-understander/verify-provability),
-which reads the Lean file of the tableau.
+which has this library build the tableau, and Lean's kernel check it.
 
 The wrapper runs that REPL in this project, with `RTableau` imported once, and has it evaluate
 Lean. `#eval Tableau.decide A` prints the tableau for the sentence `A` as a Lean file, defining
@@ -72,8 +72,9 @@ a sentence of a line, that takes a tenth of a millisecond, where the REPL takes 
 milliseconds to evaluate anything at all. The Lean file is a record of the tableau, which
 `#eval IO.print t.tex` and the like can be added to, but Lean builds a tableau much faster than
 it reads the file of one: it takes far longer to elaborate the definition of `t` than to work
-out what it defines. So there is nothing to gain by keeping the file to read again, and it is
-the verifier that reads it, to check the tableau.
+out what it defines. So there is nothing to gain by keeping the file to read again. The
+verifier, which checks a tableau, builds it from its sentence too, with `Tableau.of`, and reads
+the file only of a tableau that was written or changed by hand.
 
 A tableau can be too large to build, and `Tableau.decide` takes the time it has for one, in
 milliseconds: `#eval Tableau.decide A (·.tex) (ms := 1000)` fails with `out of time` if the
