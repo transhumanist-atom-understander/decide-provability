@@ -7,8 +7,8 @@ the first world. Something may be given of a world besides: sentences that are t
 and an order for some of its boxed formulas.
 
 The sentence is made to hold there, a formula at a time, as a tableau would have it, but with
-no world to add: `□A` holds at a world if `A` is made to hold at each world below it, and fails
-if `A` is made to fail at one of them, each of which is tried. A comparison holds as its two
+no world to add: `□ₐA` holds at a world if `A` is made to hold at each world below it that is of
+system `a`, and fails if `A` is made to fail at one of them, each of which is tried. A comparison holds as its two
 boxed formulas come to hold on the way down, so each pair of worlds on the way is tried for
 where they first do, and if that is one world, its order is asked to have them as the
 comparison says. What all this comes down to is letters that hold or don't at a world, and
@@ -28,11 +28,12 @@ structure Search where
   them are the model's, and the rest are kept so that a formula is not worked out twice, and
   so that one that is to hold where it was made not to fails at once. -/
   made : Std.HashMap (Nat × Formula) Bool := {}
-  /-- What is asked of each world's order, by the world's place: `(A, B, true)` that `□A` is
-  witnessed before `□B`, and `(A, B, false)` that it is witnessed no later. -/
+  /-- What is asked of each world's order, by the world's place, of two boxed formulas `A` and
+  `B`: `(A, B, true)` that `A` is witnessed before `B`, and `(A, B, false)` that it is
+  witnessed no later. -/
   asked : Array (List (Formula × Formula × Bool))
 
-/-- Whether what is asked has `□A` witnessed no later than `□B`, by itself or by way of other
+/-- Whether what is asked has `A` witnessed no later than `B`, by itself or by way of other
 formulas: `B` is reached from `A`, each step being something that is asked. -/
 def reaches (asked : List (Formula × Formula × Bool)) (A B : Formula) : Bool :=
   go (asked.length + 2) [A] []
@@ -64,18 +65,20 @@ partial def make (ws : Array World) (A : Formula) (i : Nat) (holds : Bool) (s : 
   | some held => if held == holds then next s else none
   | none =>
     let s := { s with made := s.made.insert (i, A) holds }
-    let below := List.range' (i + 1) (ws[i]!.last - i)
-    /- `□B` first holds at the world at `j`: it holds there, and not at the world above. -/
+    /- The worlds below that are of system `a`: those that `□ₐ` is about. -/
+    let below (a : Nat) := (List.range' (i + 1) (ws[i]!.last - i)).filter (ws[·]!.system == a)
+    /- The boxed formula `B` first holds at the world at `j`: it holds there, and not at the
+    world above. -/
     let first (B : Formula) (j : Nat) (s : Search) (next : Search → Option Search) :=
-      make □B j true s fun s =>
+      make B j true s fun s =>
         match ws[j]!.above with
-        | some k => make □B k false s next
+        | some k => make B k false s next
         | none => next s
-    /- `□B` is witnessed here and `□C` is not, or both first held on the way down, `□B` at a
-    world above the one where `□C` did, or at the same world, whose order is asked to have
-    `□B` before `□C`, or no later. -/
+    /- Of the boxed formulas `B` and `C`: `B` is witnessed here and `C` is not, or both first
+    held on the way down, `B` at a world above the one where `C` did, or at the same world,
+    whose order is asked to have `B` before `C`, or no later. -/
     let compare (B C : Formula) (before : Bool) :=
-      (make □B i true s fun s => make □C i false s next) <|>
+      (make B i true s fun s => make C i false s next) <|>
       (way ws i).reverse.findSome? fun k => (way ws i).reverse.findSome? fun j =>
         if k < j then none else
         first B j s fun s => first C k s fun s =>
@@ -88,7 +91,7 @@ partial def make (ws : Array World) (A : Formula) (i : Nat) (holds : Bool) (s : 
     | ⊥, false => next s
     | ∼B, _ => make B i (!holds) s next
     -- what is to hold below is made to first: a world's letters are then there to be met
-    | B ⋏ □C, true => make □C i true s fun s => make B i true s next
+    | B ⋏ □[c]C, true => make □[c]C i true s fun s => make B i true s next
     | B ⋏ C, true => make B i true s fun s => make C i true s next
     | B ⋏ C, false => make B i false s next <|> make B i true s fun s => make C i false s next
     | B ⋎ C, true => make B i true s next <|> make B i false s fun s => make C i true s next
@@ -98,18 +101,20 @@ partial def make (ws : Array World) (A : Formula) (i : Nat) (holds : Bool) (s : 
     | B 🡘 C, _ =>
       (make B i true s fun s => make C i holds s next) <|>
       (make B i false s fun s => make C i (!holds) s next)
-    | □B, true => (below.foldl (fun next j s => make B j true s next) next) s
-    | □B, false => below.findSome? fun j =>
-      ((below.takeWhile (· != j)).foldl (fun next k s => make B k true s next)
+    | □[b]B, true => ((below b).foldl (fun next j s => make B j true s next) next) s
+    | □[b]B, false => (below b).findSome? fun j =>
+      (((below b).takeWhile (· != j)).foldl (fun next k s => make B k true s next)
         fun s => make B j false s next) s
-    | ◇B, _ => make □∼B i (!holds) s next
-    | □B ≺ □C, true => compare B C true
-    | □B ≼ □C, true => compare B C false
+    | ◇[b]B, _ => make □[b]∼B i (!holds) s next
+    | □[b]B ≺ □[c]C, true => compare □[b]B □[c]C true
+    | □[b]B ≼ □[c]C, true => compare □[b]B □[c]C false
     -- a comparison fails if its first formula is not witnessed, or is and the converse holds
-    | □B ≺ □C, false => make □B i false s next <|> make □B i true s fun s => make (□C ≼ □B) i true s next
-    | □B ≼ □C, false => make □B i false s next <|> make □B i true s fun s => make (□C ≺ □B) i true s next
+    | □[b]B ≺ □[c]C, false =>
+      make □[b]B i false s next <|> make □[b]B i true s fun s => make (□[c]C ≼ □[b]B) i true s next
+    | □[b]B ≼ □[c]C, false =>
+      make □[b]B i false s next <|> make □[b]B i true s fun s => make (□[c]C ≺ □[b]B) i true s next
 
-/-- An order that is as asked: the formulas that are asked about, those that are each to be no
+/-- An order that is as asked: the boxed formulas that are asked about, those that are each to be no
 later than the other together, and a list before another if one of its formulas is to be
 before, or no later than, one of the other's. The formulas are in the order they were asked
 about in. -/

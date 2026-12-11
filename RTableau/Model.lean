@@ -16,11 +16,18 @@ followed by those that first hold at this one, in its `order`. `□A ≺ □B` h
 `□A` holds there and `□B` doesn't, or was witnessed after it, and `□A ≼ □B` if `□A` holds there
 and `□B` doesn't, or wasn't witnessed before it.
 
-Every term of this type is a model of R⁻: that is de Jongh's Lemma 2 (*A simplification of a
-completeness proof of Guaspari and Solovay*, 1987), with persistence. So a sentence that doesn't
+Every term of this type whose worlds are of one system is a model of R⁻: that is de Jongh's
+Lemma 2 (*A simplification of a completeness proof of Guaspari and Solovay*, 1987), with
+persistence. With worlds of several systems it is a model of what holds of any systems that
+extend arithmetic: each box GL's, a boxed formula that holds, or a comparison, provable in each
+system, and the boxed formulas of all the systems in one order. So a sentence that doesn't
 hold at the first world of one is not a theorem of R⁻, and no tableau is needed to see it. A
 field that is left out is empty: `{}` is a world where no letter holds, with no world below. -/
 structure Model where
+  /-- The system for which the worlds above see this world: they see it for that one and for no
+  other, so `□ₐA` holds at a world if `A` holds at every world below it that is of system `a`.
+  The system of the first world doesn't matter. -/
+  system : Nat := 0
   /-- The sentence letters that hold at this world. The others don't. -/
   letters : List String := []
   /-- Boxed formulas, written as in a sentence, as they are witnessed if they first hold at
@@ -36,7 +43,7 @@ namespace Model
 
 open Std.Internal.Parsec String in
 /-- The model that `s` is the Lean term of, as one is written: `{ letters := ["p"], order :=
-[["□q"], ["□p", "□r"]], sees := [{}] }`, with the fields it has, in any order. -/
+[["□q"], ["□p", "□r"]], sees := [{ system := 1 }] }`, with the fields it has, in any order. -/
 partial def parse (s : String) : Except String Model := (ws *> world <* eof).run s
 where
   tok (s : String) : Parser Unit := skipString s <* ws
@@ -60,10 +67,11 @@ where
   world : Parser Model := tok "{" *> fields {}
   fields (m : Model) : Parser Model :=
     (tok "}" *> pure m) <|> do
-      let m ← (tok "letters" *> tok ":=" *> ({ m with letters := · }) <$> list string)
+      let m ← (tok "system" *> tok ":=" *> ({ m with system := · }) <$> (digits <* ws))
+        <|> (tok "letters" *> tok ":=" *> ({ m with letters := · }) <$> list string)
         <|> (tok "order" *> tok ":=" *> ({ m with order := · }) <$> list (list string))
         <|> (tok "sees" *> tok ":=" *> ({ m with sees := · }) <$> list world)
-        <|> fail "expected letters, order, sees or }"
+        <|> fail "expected system, letters, order, sees or }"
       (tok "," *> fields m) <|> (tok "}" *> pure m)
 
 /-- The model as a Lean term, as it would be written: each world on a line of its own, at depth
@@ -75,7 +83,8 @@ partial def lean (m : Model) (d : Nat := 0) : String :=
     [s!"order := {list (m.order.map fun together => list (together.map (·.quote)))}"]
   let sees := if m.sees.isEmpty then [] else
     [s!"sees := [{",".intercalate (m.sees.map fun w => s!"\n{"".pushn ' ' (2 * (d + 1))}{w.lean (d + 1)}")} ]"]
-  match letters ++ order ++ sees with
+  let system := if m.system = 0 then [] else [s!"system := {m.system}"]
+  match system ++ letters ++ order ++ sees with
   | [] => "{}"
   | fields => s!"\{ {", ".intercalate fields} }"
 
@@ -92,9 +101,11 @@ structure World where
   above : Option Nat
   /-- The place of the last world below: the worlds below are those after this one, up to it. -/
   last : Nat
+  /-- The system for which the worlds above see this one. -/
+  system : Nat := 0
   /-- The sentence letters that hold here. -/
   letters : List String := []
-  /-- The world's order: `A` for `□A`. -/
+  /-- The world's order, of boxed formulas. -/
   order : List (List Formula) := []
   deriving Inhabited, BEq
 
@@ -106,13 +117,13 @@ namespace Model
 /-- The worlds of the model as they are written, each with its place, where `i` is the place
 of the first and `above` that of the world just above it. -/
 partial def places (m : Model) (i : Nat := 0) (above : Option Nat := none) : List (Model × World) :=
-  (m, { above, last := i + m.size - 1 }) ::
+  (m, { above, last := i + m.size - 1, system := m.system }) ::
     (m.sees.foldl (fun (found, j) w => (found ++ w.places j (some i), j + w.size)) ([], i + 1)).1
 
-/-- The formula `A` of the boxed formula `□A` that `s` is, written as in a sentence. -/
+/-- The boxed formula that `s` is, written as in a sentence. -/
 def boxed (s : String) : Except String Formula :=
   match Formula.parse s with
-  | .ok (□A) => pure A
+  | .ok (□[a]A) => pure □[a]A
   | .ok A => throw s!"{A} is not a boxed formula, and an order is of boxed formulas"
   | .error e => throw s!"{s} is not a formula: {e}"
 
@@ -134,13 +145,15 @@ def sees (ws : Worlds) (i : Nat) : List Nat :=
 
 /-- The model that the worlds are of, as it is written, from the world at `i` down. -/
 partial def model (ws : Worlds) (i : Nat := 0) : Model where
+  system := ws[i]!.system
   letters := ws[i]!.letters
-  order := ws[i]!.order.map (·.map fun A => toString (□A))
+  order := ws[i]!.order.map (·.map toString)
   sees := (ws.sees i).map fun j => ws.model j
 
-/-- Where `□A` holds, given where `A` does: at the worlds with `A` at every world below. -/
-def always (ws : Worlds) (holds : Array Bool) : Array Bool :=
-  ws.mapIdx fun i w => (List.range' (i + 1) (w.last - i)).all (holds[·]!)
+/-- Where `□ₐA` holds, given where `A` does: at the worlds with `A` at every world below that
+is of system `a`. -/
+def always (ws : Worlds) (a : Nat) (holds : Array Bool) : Array Bool :=
+  ws.mapIdx fun i w => (List.range' (i + 1) (w.last - i)).all fun j => ws[j]!.system != a || holds[j]!
 
 /-- For each world where a boxed formula holds, the place of the world where it first held, on
 the way down to it, given where it holds. -/
@@ -150,7 +163,7 @@ def first (ws : Worlds) (holds : Array Bool) : Array (Option Nat) := Id.run do
     found := found.push (if holds[i]! then ws[i]!.above.bind (found[·]!) <|> some i else none)
   return found
 
-/-- When `□A` is witnessed at a world, among the boxed formulas that first hold there: the
+/-- When the boxed formula `A` is witnessed at a world, among those that first hold there: the
 place in the order of the list it is in, or after them all. -/
 def _root_.Tableau.World.rank (w : World) (A : Formula) : Nat :=
   (w.order.findIdx? (·.contains A)).getD w.order.length
@@ -166,13 +179,13 @@ def truth (ws : Worlds) : Formula → Array Bool
   | A ⋎ B => (truth ws A).zipWith (· || ·) (truth ws B)
   | A 🡒 B => (truth ws A).zipWith (!· || ·) (truth ws B)
   | A 🡘 B => (truth ws A).zipWith (· == ·) (truth ws B)
-  | □A => always ws (truth ws A)
-  | ◇A => (always ws ((truth ws A).map (!·))).map (!·)
-  | □A ≺ □B => compare (· < ·) A B (always ws (truth ws A)) (always ws (truth ws B))
-  | □A ≼ □B => compare (· ≤ ·) A B (always ws (truth ws A)) (always ws (truth ws B))
+  | □[a]A => always ws a (truth ws A)
+  | ◇[a]A => (always ws a ((truth ws A).map (!·))).map (!·)
+  | □[a]A ≺ □[b]B => compare (· < ·) □[a]A □[b]B (always ws a (truth ws A)) (always ws b (truth ws B))
+  | □[a]A ≼ □[b]B => compare (· ≤ ·) □[a]A □[b]B (always ws a (truth ws A)) (always ws b (truth ws B))
 where
-  /-- Where `□A` is witnessed and `□B` is not, or is and `before` says how the two were
-  witnessed where they first held together, given where each holds. A world above another
+  /-- Where the boxed formula `A` is witnessed and `B` is not, or is and `before` says how the
+  two were witnessed where they first held together, given where each holds. A world above another
   comes before it, so of two on the way down to a world it has the earlier place. -/
   compare (before : Nat → Nat → Bool) (A B : Formula) (a b : Array Bool) : Array Bool :=
     let (a, b) := (first ws a, first ws b)
@@ -185,14 +198,13 @@ where
 /-- Whether `A` holds in the model: at its first world. -/
 def satisfies (ws : Worlds) (A : Formula) : Bool := (truth ws A)[0]!
 
-/-- The formulas of the boxed formulas in the model's orders, `A` for `□A`, each once, in the
-order of the worlds. -/
+/-- The boxed formulas in the model's orders, each once, in the order of the worlds. -/
 def ordered (ws : Worlds) : List Formula := (ws.toList.flatMap (·.order.flatten)).eraseDups
 
 /-- The model with only what first holds at a world in that world's order. It is the same
 model, since nothing else is ordered there, written with what its orders do say. -/
 def trimmed (ws : Worlds) : Worlds :=
-  let firsts := ws.ordered.map fun A => (A, first ws (always ws (truth ws A)))
+  let firsts := ws.ordered.map fun A => (A, first ws (truth ws A))
   ws.mapIdx fun i w =>
     let here (A : Formula) := (firsts.lookup A).bind (·[i]!) == some i
     { w with order := (w.order.map (·.filter here)).filter (!·.isEmpty) }
@@ -211,13 +223,16 @@ def alphabet (ws : Worlds) : List String :=
 depth `d`: a node for each, of two parts, the world and what holds there, with the nodes of the
 worlds just below nested in it. What holds is the world's letters, and then its order, with the
 name that `name` gives a boxed formula in place of it: `≺` between those witnessed one before
-the other, and `≈` between those witnessed together. -/
+the other, and `≈` between those witnessed together. A world of a system other than 0 has the
+number of its system by the arrow to it. -/
 partial def tree (s : Formula.Style) (name : Formula → String) (ws : Worlds) (i d : Nat) : String :=
   let w := ws[i]!
   let order := w.order.map fun together => " \\approx ".intercalate (together.map name)
   let holds := w.letters.map s.letter ++ (if order.isEmpty then [] else [" \\prec ".intercalate order])
   let says := if holds.isEmpty then "" else s!"$\\Vdash {", ".intercalate holds}$"
-  s!"\n{"".pushn ' ' (2 * d)}[\{$w_\{{i}}$\\nodepart\{two}{says}}{"".intercalate ((ws.sees i).map (tree s name ws · (d + 1)))}]"
+  let system := if w.system = 0 then "" else
+    s!", edge label=\{node[midway, right, inner sep=2pt, font=\\scriptsize]\{${w.system}$}}"
+  s!"\n{"".pushn ' ' (2 * d)}[\{$w_\{{i}}$\\nodepart\{two}{says}}{system}{"".intercalate ((ws.sees i).map (tree s name ws · (d + 1)))}]"
 
 /-- The model as a tree of the `forest` LaTeX package, which also needs `amssymb` and the TikZ
 library `shapes.multipart`, in the LaTeX style `s`: an arrow from each world to the worlds just
@@ -232,7 +247,7 @@ def tex (ws : Worlds) (s : Formula.Style := .tex) : String :=
   let ordered := ws.ordered
   let name (A : Formula) := s!"b_\{{ordered.idxOf A + 1}}"
   let key := ordered.map fun A =>
-    s!"\n  \\node[anchor=north, inner sep=0pt] at ([yshift=-3mm]current bounding box.south) \{${name A} = {(□A).render s}$};"
+    s!"\n  \\node[anchor=north, inner sep=0pt] at ([yshift=-3mm]current bounding box.south) \{${name A} = {A.render s}$};"
   "\\begin{forest}\n  for tree={rectangle split, rectangle split horizontal, rectangle split parts=2, inner sep=2pt,\n"
     ++ "    anchor=text, parent anchor=one south, child anchor=one north, l=12mm, l sep=0pt, s sep=5mm,\n"
     ++ "    edge={->, >=stealth}}" ++ tree s name ws 0 1 ++ "".intercalate key ++ "\n\\end{forest}\n"

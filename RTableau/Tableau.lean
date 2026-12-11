@@ -6,31 +6,32 @@ namespace Tableau
 
 open Notation
 
-/-- A line of a tableau: `A, i` (`A` holds at world `i`) or `irj` (world `i` sees world `j`). -/
+/-- A line of a tableau: `A, i` (`A` holds at world `i`) or `irₐj` (world `i` sees world `j`
+for the system `a`, the worlds that `□ₐ` is about at `i`). -/
 inductive Line
   | fml (i : Nat) (A : Formula)
-  | rel (i j : Nat)
+  | rel (i j : Nat) (a : Nat)
   deriving DecidableEq, Ord
 
 namespace Line
 
 def tex (s : Formula.Style) : Line → String
   | fml i A => s!"{A.render s}, {i}"
-  | rel i j => s!"{i}r{j}"
+  | rel i j a => s!"{i}{s.sees a}{j}"
 
 /-- The order of expansion: rules that don't branch, then rules that start a new world, then
 rules that branch. -/
 def priority : Line → Nat
-  | fml _ (∼□_) | fml _ (◇_) => 1
+  | fml _ (∼□[_]_) | fml _ (◇[_]_) => 1
   | fml _ (∼(_ ⋏ _)) | fml _ (_ ⋎ _) | fml _ (_ 🡒 _) | fml _ (_ 🡘 _) | fml _ (∼(_ 🡘 _)) => 2
-  | fml _ (∼(□_ ≺ □_)) | fml _ (∼(□_ ≼ □_)) => 2
+  | fml _ (∼(□[_]_ ≺ □[_]_)) | fml _ (∼(□[_]_ ≼ □[_]_)) => 2
   | _ => 0
 
 def before (l m : Line) : Bool := l.priority ≤ m.priority
 
 instance : Repr Line := ⟨fun
   | fml i A, _ => s!"(.fml {i} {A.repr})"
-  | rel i j, _ => s!"(.rel {i} {j})"⟩
+  | rel i j a, _ => s!"(.rel {i} {j} {a})"⟩
 
 end Line
 
@@ -96,14 +97,14 @@ where
 
 end Tree
 
-/-- The comparison `c` with the two formulas whose boxes it compares: an edge of the graph that
-the order of the boxed formulas at a world must extend. -/
+/-- The comparison `c` with the two boxed formulas it compares: an edge of the graph that the
+order of the boxed formulas at a world must extend. -/
 def edge : Formula → Option (Formula × Formula × Formula)
-  | □A ≺ □B => some (□A ≺ □B, A, B)
-  | □A ≼ □B => some (□A ≼ □B, A, B)
+  | □[a]A ≺ □[b]B => some (□[a]A ≺ □[b]B, □[a]A, □[b]B)
+  | □[a]A ≼ □[b]B => some (□[a]A ≼ □[b]B, □[a]A, □[b]B)
   | _ => none
 
-/-- Comparisons among `es` that lead from `□A` to `□B`, each comparing the second formula of
+/-- Comparisons among `es` that lead from the boxed formula `A` to `B`, each comparing the second formula of
 the one before: none if `A` is `B`. A formula that has been left is not come back to. -/
 def path (es : List (Formula × Formula × Formula)) (A B : Formula) : Option (List Formula) :=
   go es.length es A
@@ -117,15 +118,21 @@ where
 
 /-- A branch: its lines, kept as the rules ask about them, a formula by its world and a world by
 the worlds it sees and is seen by, so that a rule looks up what it would otherwise go through
-every line for. What is kept for a world is in the order it came onto the branch. -/
+every line for. What is kept for a world is in the order it came onto the branch.
+
+A world is of one system, the one that the rule for `¬□ₐ` or `◇ₐ` started it for: every world
+that sees it sees it for that system. So a world is above another, or below it, whatever the
+systems, and that is what a boxed formula that holds, or a comparison, goes down by. -/
 structure Branch where
   lines : Std.TreeSet Line := {}
   /-- For a world, the formulas at it. -/
   fmls : Std.TreeMap Nat (List Formula) := {}
-  /-- For a world, the worlds it sees. -/
+  /-- For a world, the worlds it sees, for whatever system: those below it. -/
   sees : Std.TreeMap Nat (List Nat) := {}
-  /-- For a world, the worlds that see it. -/
+  /-- For a world, the worlds that see it: those above it. -/
   seenBy : Std.TreeMap Nat (List Nat) := {}
+  /-- For a world, the system it is seen for. -/
+  systems : Std.TreeMap Nat Nat := {}
 
 namespace Branch
 
@@ -137,13 +144,21 @@ def below (b : Branch) (i : Nat) : List Nat := b.sees.getD i []
 
 def above (b : Branch) (i : Nat) : List Nat := b.seenBy.getD i []
 
+/-- The system that world `i` is seen for. -/
+def system (b : Branch) (i : Nat) : Nat := b.systems.getD i 0
+
+/-- The worlds that `i` sees for the system `a`: those that `□ₐ` is about at `i`. -/
+def seen (b : Branch) (i a : Nat) : List Nat := (b.below i).filter (b.system · == a)
+
 /-- The branch with the line `l`. -/
 def add (b : Branch) (l : Line) : Branch :=
   if b.has l then b else
   let b := { b with lines := b.lines.insert l }
   match l with
   | .fml i A => { b with fmls := b.fmls.insert i (b.formulas i ++ [A]) }
-  | .rel i j => { b with sees := b.sees.insert i (b.below i ++ [j]), seenBy := b.seenBy.insert j (b.above j ++ [i]) }
+  | .rel i j a =>
+    { b with sees := b.sees.insert i (b.below i ++ [j]), seenBy := b.seenBy.insert j (b.above j ++ [i])
+             systems := b.systems.insert j a }
 
 /-- A world not yet on the branch. Worlds are numbered as they are started, each with a formula
 at it, so the next is as many as there are. -/
@@ -166,32 +181,32 @@ def clash (b : Branch) (new : List Line) : Option (Nat × Formula) :=
     | _ => none
 
 /-- A world with comparisons on the branch that no order satisfies, and those comparisons: a
-strict one, `□A ≺ □B`, and others that lead from `□B` back to `□A`. The branch ends with the
+strict one, `□ₐA ≺ □ᵦB`, and others that lead from `□ᵦB` back to `□ₐA`. The branch ends with the
 lines `new` and had no such world before them, so it is a world where one of them is a
 comparison, and only those are searched. -/
 def circle (b : Branch) (new : List Line) : Option (Nat × List Formula) :=
   new.findSome? fun
-    | .fml i (□_ ≺ □_) | .fml i (□_ ≼ □_) =>
+    | .fml i (□[_]_ ≺ □[_]_) | .fml i (□[_]_ ≼ □[_]_) =>
       (b.edges i).findSome? fun
-        | (□A ≺ □B, _, _) => (path (b.edges i) B A).map fun cs => (i, (□A ≺ □B) :: cs)
+        | (□[c]C ≺ □[d]D, C', D') => (path (b.edges i) D' C').map fun cs => (i, (□[c]C ≺ □[d]D) :: cs)
         | _ => none
     | _ => none
 
 /-- Whether the comparison `c` is true at world `i` by what is on the branch: it is on it at
-`i` or at a world that sees `i`, since a comparison persists. -/
+`i` or at a world above `i`, since a comparison persists. -/
 def holds (b : Branch) (i : Nat) (c : Formula) : Bool :=
   (i :: b.above i).any (b.has <| .fml · c)
 
-/-- Whether `□A` is false at world `i` by what is on the branch: `¬□A` is on it at `i` or at a
-world that `i` sees. -/
+/-- Whether the boxed formula `A` is false at world `i` by what is on the branch: `¬A` is on it
+at `i` or at a world below `i`. -/
 def fails (b : Branch) (i : Nat) (A : Formula) : Bool :=
-  (i :: b.below i).any (b.has <| .fml · ∼□A)
+  (i :: b.below i).any (b.has <| .fml · ∼A)
 
-/-- Whether `□A → □B` is true at world `i` by what is on the branch: `A` is `B`, or `□A` fails
-there, or `□B` is on it at `i` or at a world that sees `i`. A boxed formula that holds at a
-world holds at the worlds it sees, since `r` is transitive. -/
+/-- Whether `A → B` is true at world `i` by what is on the branch, for boxed formulas `A` and
+`B`: `A` is `B`, or `A` fails there, or `B` is on it at `i` or at a world above `i`. A boxed
+formula that holds at a world holds at the worlds below it, of whatever system. -/
 def settled (b : Branch) (i : Nat) (A B : Formula) : Bool :=
-  A = B || b.fails i A || (i :: b.above i).any (b.has <| .fml · □B)
+  A = B || b.fails i A || (i :: b.above i).any (b.has <| .fml · B)
 
 end Branch
 
@@ -200,8 +215,10 @@ inductive Added
   | one (new : List Line)
   | two (new₁ new₂ : List Line)
 
-/-- Priest's rules, with the GL rule for `¬□`, the matching rule for `◇`, and transitivity, and
-the rules for witness comparisons: what the rule for `l` adds to the branch; `none` when no
+/-- Priest's rules, with the GL rule for `¬□`, the matching rule for `◇`, and transitivity, each
+for the box of a system, the rule that what a world sees for a system is seen for it by the
+worlds above that world, and the rules for witness comparisons: what the rule for `l` adds to
+the branch; `none` when no
 rule applies. A rule with two premises is applied to each, which looks for the other, so
 whichever comes second finds the first. -/
 def rule (l : Line) (branch : Branch) : Option Added :=
@@ -217,40 +234,48 @@ def rule (l : Line) (branch : Branch) : Option Added :=
     | B ⋏ C => one [.fml i B, .fml i C]
     | ∼(B ⋏ C) => two [.fml i ∼B] [.fml i ∼C]
     /- Where a comparison started, which the branch may have settled. -/
-    | (□B ≺ □C) ⋎ ∼□D =>
-      if branch.holds i (□B ≺ □C) || branch.fails i D then none else two [.fml i (□B ≺ □C)] [.fml i ∼□D]
-    | (□B ≼ □C) ⋎ ∼□D =>
-      if branch.holds i (□B ≼ □C) || branch.fails i D then none else two [.fml i (□B ≼ □C)] [.fml i ∼□D]
+    | (□[b]B ≺ □[c]C) ⋎ ∼□[d]D =>
+      if branch.holds i (□[b]B ≺ □[c]C) || branch.fails i □[d]D then none
+      else two [.fml i (□[b]B ≺ □[c]C)] [.fml i ∼□[d]D]
+    | (□[b]B ≼ □[c]C) ⋎ ∼□[d]D =>
+      if branch.holds i (□[b]B ≼ □[c]C) || branch.fails i □[d]D then none
+      else two [.fml i (□[b]B ≼ □[c]C)] [.fml i ∼□[d]D]
     | B ⋎ C => two [.fml i B] [.fml i C]
     | ∼(B ⋎ C) => one [.fml i ∼B, .fml i ∼C]
-    | □B 🡒 □C => if branch.settled i B C then none else two [.fml i ∼□B] [.fml i □C]
+    | □[b]B 🡒 □[c]C =>
+      if branch.settled i □[b]B □[c]C then none else two [.fml i ∼□[b]B] [.fml i □[c]C]
     | B 🡒 C => two [.fml i ∼B] [.fml i C]
     | ∼(B 🡒 C) => one [.fml i B, .fml i ∼C]
     | B 🡘 C => two [.fml i B, .fml i C] [.fml i ∼B, .fml i ∼C]
     | ∼(B 🡘 C) => two [.fml i B, .fml i ∼C] [.fml i ∼B, .fml i C]
-    | □B => found ((branch.below i).map (.fml · B))
-    | ∼□B => one [.rel i j, .fml j ∼B, .fml j □B]
-    | ◇B => one [.rel i j, .fml j B, .fml j □∼B]
-    | ∼◇B => one [.fml i □∼B]
+    | □[b]B => found ((branch.seen i b).map (.fml · B))
+    | ∼□[b]B => one [.rel i j b, .fml j ∼B, .fml j □[b]B]
+    | ◇[b]B => one [.rel i j b, .fml j B, .fml j □[b]∼B]
+    | ∼◇[b]B => one [.fml i □[b]∼B]
     /- A comparison that holds: it persists, its first formula holds, and at the world that
     started this one it held already, or its second formula didn't. -/
-    | □B ≺ □C | □B ≼ □C =>
+    | □[b]B ≺ □[c]C | □[b]B ≼ □[c]C =>
       let before := match (branch.above i).max? with
-        | some k => if branch.holds k A || branch.fails k C then [] else [.fml k (A ⋎ ∼□C)]
+        | some k => if branch.holds k A || branch.fails k □[c]C then [] else [.fml k (A ⋎ ∼□[c]C)]
         | none => []
-      found ((branch.below i).map (.fml · A) ++ [.fml i □B] ++ before)
+      found ((branch.below i).map (.fml · A) ++ [.fml i □[b]B] ++ before)
     /- A comparison that fails: its first formula doesn't hold, or the converse comparison
     does. -/
-    | ∼(□B ≺ □C) =>
-      if branch.fails i B || branch.holds i (□C ≼ □B) then none else two [.fml i ∼□B] [.fml i (□C ≼ □B)]
-    | ∼(□B ≼ □C) =>
-      if branch.fails i B || branch.holds i (□C ≺ □B) then none else two [.fml i ∼□B] [.fml i (□C ≺ □B)]
+    | ∼(□[b]B ≺ □[c]C) =>
+      if branch.fails i □[b]B || branch.holds i (□[c]C ≼ □[b]B) then none
+      else two [.fml i ∼□[b]B] [.fml i (□[c]C ≼ □[b]B)]
+    | ∼(□[b]B ≼ □[c]C) =>
+      if branch.fails i □[b]B || branch.holds i (□[c]C ≺ □[b]B) then none
+      else two [.fml i ∼□[b]B] [.fml i (□[c]C ≺ □[b]B)]
     | _ => none
-  /- `j` has the formulas of the boxed formulas at `i`, and its comparisons, and `r` is
-  transitive. -/
-  | .rel i j => found <|
-      (branch.formulas i).filterMap (fun | □B => some (.fml j B) | A => (edge A).map fun _ => .fml j A)
-        ++ (branch.above i).map (.rel · j) ++ (branch.below j).map (.rel i ·)
+  /- `i` sees `j` for `a`: `j` has the formulas of the boxed formulas of `a` at `i`, and the
+  comparisons at `i`; each world above `i` sees `j` for `a` too, and `i` sees each world below
+  `j` for the system that world is of. -/
+  | .rel i j a => found <|
+      (branch.formulas i).filterMap (fun
+        | □[b]B => if b = a then some (.fml j B) else none
+        | A => (edge A).map fun _ => .fml j A)
+        ++ (branch.above i).map (.rel · j a) ++ (branch.below j).map fun m => .rel i m (branch.system m)
 
 /-- What the procedure makes of a tableau as it goes: its tree, to print; no more than whether
 it closes; or its open branches, for the models they describe. What is below a rule is made by
@@ -303,22 +328,23 @@ where
 def made (α : Type) [Made α] [Inhabited α] (A : Formula) : α := expand {} [.fml 0 ∼A] []
 
 /-- Whether the tableau for `A` closes: `A` is a theorem of R⁻, and of GL if it has no
-comparison, if it does, and not a theorem if it doesn't. No more of the tableau is built than
+comparison, if it does, and not a theorem if it doesn't; with boxes of several systems, a
+theorem of what holds of any systems, or not. No more of the tableau is built than
 its first open branch, if it has one. -/
 def closes (A : Formula) : Bool := made Bool A
 
 -- The model that an open branch describes: its worlds as a tree, each with the sentence
 -- letters the branch has there and an order that the comparisons it has there allow.
 
-/-- An order that satisfies the comparisons `es` of a world, which have no circle: the formulas
-whose boxes they compare, `A` for `□A`, each as early as they allow. A formula is after the
+/-- An order that satisfies the comparisons `es` of a world, which have no circle: the boxed
+formulas they compare, each as early as they allow. A formula is after the
 first formula of each strict comparison it is the second of, and no earlier than that of each
 other one, which as many rounds as there are formulas see to. -/
 def witnessed (es : List (Formula × Formula × Formula)) : List (List Formula) :=
   let formulas := (es.flatMap fun (_, A, B) => [A, B]).eraseDups
   let round (when : List (Formula × Nat)) : List (Formula × Nat) :=
     when.map fun (B, n) => (B, es.foldl (fun n (c, A, B') =>
-      if B' = B then max n (((when.lookup A).getD 0) + (match c with | □_ ≺ □_ => 1 | _ => 0)) else n) n)
+      if B' = B then max n (((when.lookup A).getD 0) + (match c with | □[_]_ ≺ □[_]_ => 1 | _ => 0)) else n) n)
   let when := formulas.length.repeat round (formulas.map (·, 0))
   (List.range formulas.length).filterMap fun n =>
     match (when.filter (·.2 = n)).map (·.1) with
@@ -335,14 +361,15 @@ partial def Branch.worlds (b : Branch) (i : Nat := 0) (place : Nat := 0) (above 
   /- The worlds that `i` started: of those that see one of them, it is the last. -/
   let started := (b.below i).filter fun j => (b.above j).max? == some i
   let below := started.foldl (fun ws j => ws ++ b.worlds j (place + 1 + ws.length) (some place)) []
-  { above, last := place + below.length
+  { above, last := place + below.length, system := b.system i
     letters := (b.formulas i).filterMap fun | .atom a => some a | _ => none
     order := witnessed (b.edges i) } :: below
 
 /-- The models that the open branches of the tableau for `A` describe, the branches from left
 to right: none if the tableau closes, and one for branches that describe the same. Each is a
 countermodel, a model of R⁻ at whose first world `A` fails, and of a sentence of GL a model of
-GL: a finite tree, read as the transitive order it generates. A letter holds at a world if the
+GL: a finite tree, read as the transitive order it generates, each world of the system that
+the branch has the worlds above see it for. A letter holds at a world if the
 branch has it there. The boxed formulas that come to hold at a world are witnessed in an order
 that the comparisons the branch has there allow, and the model has an order only at a world
 where that sets some of those before others. -/
@@ -370,14 +397,21 @@ def tex (t : Tableau) (s : Formula.Style := .tex) : String :=
   Tree.chain s [.fml 0 ∼t.sentence] 1 (t.tree.tex s 2) "\\begin{prooftree}{not line numbering}"
     ++ "\n\\end{prooftree}\n"
 
+/-- The logic that the tableau decides its sentence in: GL if it has no comparison, and R⁻ if
+it has one; and if its boxes are of more than one system, CS, the logic of Carlson and
+Smoryński, which is GL for each box with `□ₐA → □ᵦ□ₐA`, or R⁻ over that. -/
+def logic (t : Tableau) : String :=
+  match t.sentence.isGL, decide (t.sentence.systems.length ≤ 1) with
+  | true, true => "GL"
+  | false, true => "R⁻"
+  | true, false => "CS"
+  | false, false => "R⁻ over CS"
+
 /-- What the tableau shows. A closed tableau is a proof, and an open one a refutation: the
-rules are complete for R⁻, and for a sentence of GL they are GL's. -/
+rules are complete for R⁻, and for a sentence of GL they are GL's, and for boxes of several
+systems they are complete for the models of those. -/
 def claim (t : Tableau) : String :=
-  match t.tree.isClosed, t.sentence.isGL with
-  | true, true => s!"{t.sentence} is a theorem of GL"
-  | true, false => s!"{t.sentence} is a theorem of R⁻"
-  | false, true => s!"{t.sentence} is not a theorem of GL"
-  | false, false => s!"{t.sentence} is not a theorem of R⁻"
+  s!"{t.sentence} is {if t.tree.isClosed then "" else "not "}a theorem of {t.logic}"
 
 /-- `t` as a Lean file defining it as `t`. -/
 def lean (t : Tableau) : String :=
