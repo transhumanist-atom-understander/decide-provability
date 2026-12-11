@@ -6,9 +6,8 @@ Solovay's R⁻, the logic of Rosser sentences, which is GL (Gödel–Löb provab
 Logic* §1.4 and §2.4, with the rule for `¬□` that makes them GL tableaux and rules for the
 comparisons. It is a Lean library, `RTableau`, that the Python package `rtableau` of
 [wrap-provability](https://github.com/transhumanist-atom-understander/wrap-provability) uses;
-use it from there. It depends on nothing but Lean and the
-[Lean REPL](https://github.com/augustepoiroux/repl), so it builds in half a minute, the library
-and the REPL that the wrapper runs:
+use it from there. It depends on nothing but Lean, so it builds in a few seconds, the library
+and the executable that the wrapper runs:
 
     $ lake build
 
@@ -17,76 +16,65 @@ tableau closes if its sentence is a theorem of R⁻ and doesn't if it is not, an
 branch describes a countermodel. For a sentence of GL, one with no comparison, the rules that
 apply are GL's, so its tableau closes if it is a theorem of GL and doesn't if it is not.
 
-The wrapper runs that REPL in this project, with `RTableau` imported once, and has it evaluate
-Lean. `#eval Tableau.decide A` prints the tableau for the sentence `A` as a Lean file, defining
-it as `t`, or fails with `A`'s parse error: a sentence letter is any run of characters other
-than whitespace, parentheses and the connectives, `¬ □ ◇ ⊡` bind tightest, then `≺` and `≼`,
-then `∧`, `∨`, `→`, `↔`, each associating to the right, `⊤` is read as `¬⊥` and `⊡A` as
-`A ∧ □A`. What `≺` and `≼` compare must be written as boxed formulas: `□p ≺ □q ∧ r` is
-`(□p ≺ □q) ∧ r`, and `¬□p ≺ □q` doesn't parse, but `¬(□p ≺ □q)` does.
+The wrapper runs that executable, `decider`, and asks it things, each on a line of its input,
+as JSON; the answer to each is a line of its output.
 
-`Tableau.decide` takes a second argument, what to print of the tableau in place of the file.
-`#eval Tableau.decide A (·.tex)` prints the tableau as a `prooftree` of the `prooftrees` LaTeX
-package, with its sentence letters as they are. `#eval Tableau.decide A ("\n".intercalate ·.modelsTex)` prints the
-models that the open branches describe, from left to right and one for branches that describe
-the same, each as a tree of the `forest` LaTeX package, for a document that also has the package
-`amssymb` and the TikZ library `shapes.multipart`, with a blank line between them, or nothing if
-the tableau closed; with `·.modelsLean` in place of `·.modelsTex`, each as a Lean term, a
-[model](#models) that Lean reads again, on lines of its own. A model is drawn with its worlds as a tree, an arrow from each to the worlds just below
-it, which stands for the transitive order that generates, and by each world what holds there:
-its sentence letters, and the order in which the boxed formulas that first hold there are
-witnessed. The boxed formulas are named `b₁`, `b₂` and so on there and spelled out below the
-worlds, to keep the drawing narrow. Each is a countermodel.
+    $ lake exe decider
+    {"ask": "closed", "sentence": "□(□⊤ ≺ □⊥)"}
+    {"ok":true}
+    {"ask": "lean", "sentence": "□(□⊤ ≺ □⊥)"}
+    {"ok":"import RTableau\n\n/-- □(□¬⊥ ≺ □⊥) is a theorem of R⁻ -/\ndef t : Tableau where ..."}
+    {"ask": "closed", "sentence": "□(p"}
+    {"error":"offset 5: expected: )"}
 
-`#eval Tableau.satisfied A m` prints whether the sentence `A` holds in the model `m`, a Lean
-term, and builds no tableau: `#eval Tableau.satisfied "□p → p" {}` prints `false`, so `□p → p`
-is not a theorem. `#eval Tableau.model m (·.tex)` prints `m` as that tree of `forest`, and
-`#eval Tableau.model m` as the Lean term again. Each fails with what is wrong with `m`, if
-it has a letter that no sentence has, or something in an order that is not a boxed formula.
+What is asked of the tableau for `sentence` is whether it is `closed`; its `tex`, a `prooftree`
+of the `prooftrees` LaTeX package; its `lean`, a Lean file that defines it as `t`; and the
+models that its open branches describe, from left to right and one for branches that describe
+the same, none if it closes: `models_lean` has each as a Lean term, a [model](#models) that is
+read again, and `models_tex` each as a tree of the `forest` LaTeX package, for a document that
+also has the package `amssymb` and the TikZ library `shapes.multipart`. A model is drawn with
+its worlds as a tree, an arrow from each to the worlds just below it, which stands for the
+transitive order that generates, and by each world what holds there: its sentence letters, and
+the order in which the boxed formulas that first hold there are witnessed. The boxed formulas
+are named `b₁`, `b₂` and so on there and spelled out below the worlds, to keep the drawing
+narrow. Each is a countermodel. `sentence_tex` is the sentence alone, in LaTeX, and `letters`
+its sentence letters, each once.
+
+A sentence letter is any run of characters other than whitespace, parentheses and the
+connectives, `¬ □ ◇ ⊡` bind tightest, then `≺` and `≼`, then `∧`, `∨`, `→`, `↔`, each
+associating to the right, `⊤` is read as `¬⊥` and `⊡A` as `A ∧ □A`. What `≺` and `≼` compare
+must be written as boxed formulas: `□p ≺ □q ∧ r` is `(□p ≺ □q) ∧ r`, and `¬□p ≺ □q` doesn't
+parse, but `¬(□p ≺ □q)` does. An answer is `ok`, with what was asked for, or `error`, with what
+is wrong with the sentence, or the model, as written.
+
+What is asked with a `model`, the Lean term of one, is whether `sentence` is `satisfied` by it,
+which builds no tableau: of `□p → p` and `{}` it is `false`, so `□p → p` is not a theorem; its
+`model_tex`, that tree of `forest`; its `model_letters`; and a [`model_on`](#models-on-a-frame)
+it, as a frame, of `sentence`. The term is read here, not by Lean: it is written as a structure
+is, with the fields it has, and that is all that is read.
 
 A sentence letter is printed as it is, in LaTeX too, so one that is LaTeX is as LaTeX has it:
 `\varphi`, or `p_{1}`. What the LaTeX is for `φ` is not for this library to know. The wrapper
-knows, and asks for two things. `#eval Tableau.letters A` prints the sentence letters of `A`,
-each once, with a space between them. `#eval Tableau.decide A (·.format fun t s => t.tex s)`
-prints the `prooftree` as a Python format string: the place of each letter among those, `{0}`
-for the first, where the letter would be, and the braces that are LaTeX's doubled. The wrapper
-turns each letter into LaTeX and formats the string with them. `fun t s => t.modelsTex s` and
-the like take the place of `fun t s => t.tex s`: `s` is how to spell the connectives and the
-letters, a `Formula.Style`. `#eval Tableau.sentenceTex A` prints such a format string for the
-sentence alone, and builds no tableau for it. `#eval Tableau.model m (·.format)` prints the
-letters of the model `m`, with a space between them, and on the lines after that such a format
-string for its tree.
+knows, and says: what asks for LaTeX can have `latex`, an object with what to print for a
+letter, `{"φ": "\\varphi"}`, and a letter that is not in it is printed as it is. So the wrapper
+asks for the letters first, and then for the LaTeX with what it has for each.
 
-The REPL is required at the tag for this project's toolchain, so the two move together, and is
-built here as the executable `repl`, with the library linked in. The REPL interprets the Lean it
-is given, and its own executable interprets a library that is imported too; this one runs what
-is evaluated of `RTableau` as compiled code, which builds a tableau some fifteen times faster.
-It is the library it was linked with that it runs, so `lake build` after a change to it.
+Nothing is kept from one thing that is asked to the next: a tableau is built each time, for
+each thing that is asked of it. For a sentence of a line that takes well under a tenth of a
+millisecond, with the asking. Whether a tableau closes is known at its first open branch, and
+`closed` has no more of it built than that: it is the same procedure, which is written for
+what is to be made of the tableau, its tree, its open branches, or no more than whether it
+closes. So a sentence that is not a theorem is often known not to be long before its tableau
+would be done, and one whose tableau is too large to build may be settled all the same.
 
-The tableau is built each time, for each thing that is printed of it, and nothing is kept: for
-a sentence of a line, that takes a tenth of a millisecond, where the REPL takes a few
-milliseconds to evaluate anything at all. The Lean file is a record of the tableau, which
-`#eval IO.print t.tex` and the like can be added to, but Lean builds a tableau much faster than
-it reads the file of one: it takes far longer to elaborate the definition of `t` than to work
-out what it defines. So there is nothing to gain by keeping the file to read again.
+A tableau can be too large to build, and nothing stops a calculation in Lean from outside it,
+short of killing the process. The executable starts in a few milliseconds, and keeps nothing,
+so that is what a timeout is: the wrapper kills it, and runs it again.
 
-A tableau can be too large to build, and `Tableau.decide` takes the time it has for one, in
-milliseconds: `#eval Tableau.decide A (·.tex) (ms := 1000)` fails with `out of time` if the
-tableau is not built and printed within a second. Nothing stops a calculation in Lean from
-outside it, short of killing the REPL, so this one asks the clock as it goes: the procedure at
-each step, and what prints a tableau or takes the models from it at each node. It gives up
-where it is when its time has passed, and the REPL has replied a few hundredths of a second
-after that, about one for each second the tableau was being built, and is there for the next
-request. Asking costs nothing that shows in the time a tableau takes.
-
-    $ lake exe repl
-    {"cmd": "import RTableau"}
-
-    {"env": 0}
-
-    {"cmd": "#eval Tableau.decide \"□(□⊤ ≺ □⊥)\"", "env": 0}
-
-    {"messages": [{"severity": "info", "data": "import RTableau\n\n/-- □(□¬⊥ ≺ □⊥) is a theorem of R⁻ -/\ndef t : Tableau where ..."}], "env": 1}
+The Lean file is a record of the tableau, which `#eval IO.print t.tex` and the like can be
+added to, but Lean builds a tableau much faster than it reads the file of one: it takes far
+longer to elaborate the definition of `t` than to work out what it defines. So there is
+nothing to gain by keeping the file to read again.
 
 The file says what its tableau shows: that the sentence is a theorem of R⁻, or of GL if it has
 no comparison; or that it is not a theorem of R⁻, or of GL.
@@ -221,7 +209,7 @@ boxed formula that doesn't first hold at its world, whatever is written there.
 That is all a model of R⁻ is, [as above](#why-they-are-complete), so every term of the type is
 one, and there is nothing to check of a model before asking what holds in it: a sentence that
 doesn't hold at the first world of one is not a theorem of R⁻. A model can be written by hand,
-then, and `Tableau.satisfied` asked whether it is a countermodel, where that is easier than
+then, and `satisfied` asked whether it is a countermodel, where that is easier than
 building the tableau, or the tableau is too large to build. What holds is worked out for all
 the worlds at once, a formula after the formulas it is made of, so it takes time in proportion
 to the size of the sentence, and to the square of the number of worlds.
@@ -237,17 +225,15 @@ and a model has one where it matters to the sentence.
 
 ## Models on a frame
 
-`#eval Tableau.modelOn A m` prints a model of the sentence `A` on the frame of `m`, as a Lean
-term, or nothing if the frame has none. The frame is the worlds of `m`, as they are below one
-another: `m` is written as a model is, and what it has at a world is given of the model that
-is looked for. Each of its `letters` is a sentence that is to hold at that world, `"p"` that
-the letter does and `"¬p"` that it doesn't, or any other sentence; and its `order` is to be
-that of the boxed formulas in it, those of a list no later than each other and before those of
-the next, where they first hold there. A world with nothing written is left to the search.
-`#eval Tableau.modelOn "◇(□p ≺ □q) ∧ ◇(□q ≺ □p)" { sees := [{}, {}] }` prints a model with
-one order at one of the two worlds below and the other at the other, and on `{ sees := [{}] }`
-it prints nothing. It takes what to print of the model, as `Tableau.model` does, and the time
-it has, as `Tableau.decide` does: `(ms := 1000)` fails with `out of time` after a second.
+`model_on` asks for a model of `sentence` on the frame of `model`, as a Lean term, or `null` if
+the frame has none. The frame is the worlds of the model, as they are below one another: it is
+written as a model is, and what it has at a world is given of the model that is looked for.
+Each of its `letters` is a sentence that is to hold at that world, `"p"` that the letter does
+and `"¬p"` that it doesn't, or any other sentence; and its `order` is to be that of the boxed
+formulas in it, those of a list no later than each other and before those of the next, where
+they first hold there. A world with nothing written is left to the search. Of
+`◇(□p ≺ □q) ∧ ◇(□q ≺ □p)` on `{ sees := [{}, {}] }` it is a model with one order at one of the
+two worlds below and the other at the other, and on `{ sees := [{}] }` it is `null`.
 
 No tableau is built, since there is no world to add. What is given is made to hold, each
 sentence at its world, and then the sentence is made to hold at the first world, a formula at a
@@ -266,8 +252,8 @@ The ways that are tried of making a formula hold are such that no two can both b
 holds with `A`, or without `A` and with `B`. So no model is come to twice, and the search is
 of every model that the frame has, so far as the sentence tells them apart: it finds one if
 there is one. The orders of the model are those that were asked for, each with the formulas
-asked to be no later than each other together. `Tableau.modelOn` then has `Model.satisfies`
-work out that the sentence does hold in what was found, and fails if it doesn't.
+asked to be no later than each other together. What was found is then checked: that the
+sentence does hold in it is worked out again, as `satisfied` would, and it is an error if not.
 
 It is a search with nothing to prune it but a formula that is to hold where it doesn't, so it
 is quick on a frame of a few worlds and slow on more: a sentence of two programs that each
@@ -281,12 +267,11 @@ otherwise is given up where it does.
 ## Files
 
 - `RTableau/Formula.lean`: formulas, their parser, and their LaTeX and Lean printers.
-- `RTableau/Deadline.lean`: the deadline that a tableau is built and printed within.
-- `RTableau/Model.lean`: models, what holds in one, and their LaTeX and Lean printers. It needs
-  nothing of the tableaux.
-- `RTableau/Tableau.lean`: lines, the tree a tableau builds, the rules, the procedure, the model of
-  an open branch, and the `Tableau` a Lean file defines.
+- `RTableau/Model.lean`: models, as they are written and as they are worked with, what holds in
+  one, and their LaTeX and Lean printers. It needs nothing of the tableaux.
+- `RTableau/Tableau.lean`: lines, the tree a tableau builds, a branch, the rules, the procedure,
+  the model of an open branch, and the `Tableau` a Lean file defines.
 - `RTableau/Frame.lean`: the search for a model of a sentence on a given frame. It needs nothing
   of the tableaux either.
-- `RTableau.lean`: the library, the five modules above.
-- `Main.lean`: the executable `repl`, the REPL with the library linked in.
+- `RTableau.lean`: the library, the four modules above.
+- `Main.lean`: the executable `decider`, which answers what it is asked of the library.
