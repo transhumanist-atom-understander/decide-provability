@@ -16,6 +16,13 @@ tableau closes if its sentence is a theorem of R⁻ and doesn't if it is not, an
 branch describes a countermodel. For a sentence of GL, one with no comparison, the rules that
 apply are GL's, so its tableau closes if it is a theorem of GL and doesn't if it is not.
 
+That is argued here, and not proved in Lean. What Lean does prove is of one sentence at a time:
+[verify-provability](https://github.com/transhumanist-atom-understander/verify-provability)
+builds the tableau of a sentence with this library, and checks it, by a check that it proves
+right. A closed tableau that passes is a proof of its sentence, in R⁻ or in GL, and an open
+branch that passes describes a model where the sentence fails, whatever this library did to
+build them.
+
 The wrapper runs that executable, `decider`, and asks it things, each on a line of its input,
 as JSON; the answer to each is a line of its output.
 
