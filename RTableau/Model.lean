@@ -40,6 +40,11 @@ def boxed (s : String) : Except String Formula :=
   | .ok A => throw s!"{A} is not a boxed formula, and an order is of boxed formulas"
   | .error e => throw s!"{s} is not a formula: {e}"
 
+/-- The formula `A` of the boxed formula `□A` that `s` is, if it is one: how a model's orders
+are read. What reads them is given to what does, so that one who knows the boxed formulas a
+model has, as a tableau does of its own, can give them without parsing each again. -/
+def boxed? (s : String) : Option Formula := (boxed s).toOption
+
 /-- What is wrong with the model as written, if anything is: a letter that no sentence has, or
 something in an order that is not a boxed formula. -/
 partial def check (m : Model) : Except String Unit := do
@@ -72,10 +77,10 @@ structure World where
 
 /-- The worlds of the model, in their places, where `i` is the place of the first and `above`
 that of the world just above it. -/
-partial def worlds (m : Model) (i : Nat := 0) (above : Option Nat := none) : List World :=
-  { above, last := i + m.size - 1, letters := m.letters,
-    order := m.order.map (·.filterMap fun s => (boxed s).toOption) }
-    :: (m.seesAt i).flatMap fun (w, j) => w.worlds j (some i)
+partial def worlds (m : Model) (i : Nat := 0) (above : Option Nat := none)
+    (read : String → Option Formula := boxed?) : List World :=
+  { above, last := i + m.size - 1, letters := m.letters, order := m.order.map (·.filterMap read) }
+    :: (m.seesAt i).flatMap fun (w, j) => w.worlds j (some i) read
 
 /-- Where `□A` holds, given where `A` does: at the worlds with `A` at every world below. -/
 def always (ws : Array World) (holds : Array Bool) : Array Bool :=
@@ -126,23 +131,24 @@ def satisfies (m : Model) (A : Formula) : Bool := (truth m.worlds.toArray A)[0]!
 
 /-- The model with only what first holds at a world in that world's order. It is the same
 model, since nothing else is ordered there, written with what its orders do say. -/
-partial def trimmed (m : Model) : Model := go m.worlds.toArray m 0
+partial def trimmed (m : Model) (read : String → Option Formula := boxed?) : Model :=
+  go (m.worlds 0 none read).toArray m 0
 where
   go (ws : Array World) (w : Model) (i : Nat) : Model :=
     let here (s : String) : Bool :=
-      match boxed s with
-      | .ok A => (first ws (always ws (truth ws A)))[i]! == some i
-      | .error _ => false
+      match read s with
+      | some A => (first ws (always ws (truth ws A)))[i]! == some i
+      | none => false
     { w with
       order := (w.order.map (·.filter here)).filter (!·.isEmpty)
       sees := (w.seesAt i).map fun (v, j) => go ws v j }
 
 /-- The formulas of the boxed formulas in the model's orders, `A` for `□A`, each once, in the
 order of the worlds. -/
-partial def ordered (m : Model) : List Formula := (all m).eraseDups
+partial def ordered (m : Model) (read : String → Option Formula := boxed?) : List Formula :=
+  (all m).eraseDups
 where
-  all (m : Model) : List Formula :=
-    m.order.flatMap (·.filterMap fun s => (boxed s).toOption) ++ m.sees.flatMap all
+  all (m : Model) : List Formula := m.order.flatMap (·.filterMap read) ++ m.sees.flatMap all
 
 /-- The sentence letters that the model has, at its worlds and in its orders, each once, in the
 order of the worlds. -/
@@ -170,12 +176,13 @@ package, `w` at depth `d`: a node for each, of two parts, the world and what hol
 the nodes of the worlds just below nested in it. What holds is the world's letters, and then
 its order, with the name that `name` gives a boxed formula in place of it: `≺` between those
 witnessed one before the other, and `≈` between those witnessed together. -/
-partial def tree (s : Formula.Style) (name : Formula → String) (w : Model) (i d : Nat) : String :=
+partial def tree (s : Formula.Style) (name : Formula → String) (w : Model) (i d : Nat)
+    (read : String → Option Formula := boxed?) : String :=
   let order := w.order.map fun together =>
-    " \\approx ".intercalate (together.filterMap fun x => (boxed x).toOption.map name)
+    " \\approx ".intercalate (together.filterMap fun x => (read x).map name)
   let holds := w.letters.map s.letter ++ (if order.isEmpty then [] else [" \\prec ".intercalate order])
   let says := if holds.isEmpty then "" else s!"$\\Vdash {", ".intercalate holds}$"
-  s!"\n{"".pushn ' ' (2 * d)}[\{$w_\{{i}}$\\nodepart\{two}{says}}{"".intercalate ((w.seesAt i).map fun (v, j) => tree s name v j (d + 1))}]"
+  s!"\n{"".pushn ' ' (2 * d)}[\{$w_\{{i}}$\\nodepart\{two}{says}}{"".intercalate ((w.seesAt i).map fun (v, j) => tree s name v j (d + 1) read)}]"
 
 /-- The model as a tree of the `forest` LaTeX package, which also needs `amssymb` and the TikZ
 library `shapes.multipart`, in the LaTeX style `s`: an arrow from each world to the worlds just
@@ -185,20 +192,34 @@ boxed formulas are long, so they are named `b₁`, `b₂` and so on where the wo
 spelled out below them. A world is midway above the first and last of the worlds just below it,
 which are side by side, and `forest` puts them as far apart as what is drawn below each and
 written to its right takes: it has the sizes of what is typeset, which are not to be had here. -/
-def tex (m : Model) (s : Formula.Style := .tex) : String :=
-  let m := m.trimmed
-  let name (A : Formula) := s!"b_\{{m.ordered.idxOf A + 1}}"
-  let key := m.ordered.map fun A =>
+def tex (m : Model) (s : Formula.Style := .tex) (read : String → Option Formula := boxed?) :
+    String :=
+  let m := m.trimmed read
+  let ordered := m.ordered read
+  let name (A : Formula) := s!"b_\{{ordered.idxOf A + 1}}"
+  let key := ordered.map fun A =>
     s!"\n  \\node[anchor=north, inner sep=0pt] at ([yshift=-3mm]current bounding box.south) \{${name A} = {(□A).render s}$};"
   "\\begin{forest}\n  for tree={rectangle split, rectangle split horizontal, rectangle split parts=2, inner sep=2pt,\n"
     ++ "    anchor=text, parent anchor=one south, child anchor=one north, l=12mm, l sep=0pt, s sep=5mm,\n"
-    ++ "    edge={->, >=stealth}}" ++ tree s name m 0 1 ++ "".intercalate key ++ "\n\\end{forest}\n"
+    ++ "    edge={->, >=stealth}}" ++ tree s name m 0 1 read ++ "".intercalate key ++ "\n\\end{forest}\n"
 
 /-- The model's sentence letters, with a space between them, and on the lines after that its
 LaTeX, as a Python format string with a replacement field for each letter, `{0}` for the first:
 what the wrapper asks for, to put in each letter as LaTeX has it. -/
 def format (m : Model) : String :=
   " ".intercalate m.alphabet ++ "\n" ++ Formula.formatString (m.tex (.fields m.alphabet))
+
+/-! What the wrapper has printed of a model, each quoted, and each a name, which the REPL is
+faster to read than what it is the name of. -/
+namespace Quoted
+
+/-- `lean`, quoted. -/
+def lean (m : Model) : String := quote m.lean
+
+/-- `format`, quoted. -/
+def format (m : Model) : String := quote m.format
+
+end Quoted
 
 end Model
 

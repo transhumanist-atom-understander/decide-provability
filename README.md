@@ -57,6 +57,20 @@ sentence alone, and builds no tableau for it. `#eval Tableau.model m (·.format)
 letters of the model `m`, with a space between them, and on the lines after that such a format
 string for its tree.
 
+What the wrapper asks for most has a name, since the REPL takes longer to read a request than to
+build a small tableau, and twice as long if a function is written out in it.
+`#eval Tableau.decide A Tableau.Quoted.tex` prints the letters of `A`, and on the lines after
+them the format string of its `prooftree`, all as one string literal, quoted, which is on one
+line; `Tableau.Quoted.lean`, `modelsLean` and `modelsTex` are the like, and
+`Tableau.Model.Quoted.lean` and `format` those for a model. `#eval Tableau.sentenceFormat A`
+prints the letters of `A` and, on the next line, what `Tableau.sentenceTex` prints.
+
+`#eval Tableau.closed A` prints whether the tableau for `A` closes, `true` or `false`. It is the
+same procedure, but it keeps no tree, and it stops at the first branch that stays open: the
+tableau is open then, whatever is to the right of that branch. So a sentence that is not a
+theorem is often known not to be long before its tableau is built, and one whose tableau is
+too large to build may be settled all the same.
+
 The REPL is required at the tag for this project's toolchain, so the two move together, and is
 built here as the executable `repl`, with the library linked in. The REPL interprets the Lean it
 is given, and its own executable interprets a library that is imported too; this one runs what
@@ -77,7 +91,8 @@ outside it, short of killing the REPL, so this one asks the clock as it goes: th
 each step, and what prints a tableau or takes the models from it at each node. It gives up
 where it is when its time has passed, and the REPL has replied a few hundredths of a second
 after that, about one for each second the tableau was being built, and is there for the next
-request. Asking costs nothing that shows in the time a tableau takes.
+request. Asking costs nothing that shows in the time a tableau takes. `Tableau.closed` takes
+the time it has in the same way.
 
     $ lake exe repl
     {"cmd": "import RTableau"}

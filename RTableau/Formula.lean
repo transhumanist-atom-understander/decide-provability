@@ -141,8 +141,9 @@ def Style.fields (letters : List String) : Style :=
 /-- `tex`, which is in the style `Style.fields`, as a Python format string: its braces are
 doubled, to stand for themselves, and the marks around the place of a letter are braces. -/
 def formatString (tex : String) : String :=
-  tex.foldl (fun s c => s ++ match c with
-    | '{' => "{{" | '}' => "}}" | '\uE000' => "{" | '\uE001' => "}" | c => c.toString) ""
+  tex.foldl (fun s c => match c with
+    | '{' => s ++ "{{" | '}' => s ++ "}}" | '\uE000' => s.push '{' | '\uE001' => s.push '}'
+    | c => s.push c) ""
 
 /-- Whether `A` is a formula of GL: it has no witness comparison. -/
 def isGL : Formula → Bool
@@ -152,5 +153,14 @@ def isGL : Formula → Bool
   | □_ ≺ □_ | □_ ≼ □_ => false
 
 end Formula
+
+/-- `s` as `String.quote` gives it, a string literal on one line, which is how the wrapper has
+what is long printed. A character that is written as it is is put there as a character, not as
+the string of it that `String.quote` makes of each, and that is most of them: of a large
+tableau, this takes a fifth of the time, which there is more than the tableau takes. -/
+def quote (s : String) : String :=
+  (s.foldl (fun quoted c =>
+    if c.toNat ≤ 31 || c = '"' || c = '\\' || c = '\x7f' then quoted ++ c.quoteCore (inString := true)
+    else quoted.push c) "\"").push '"'
 
 end Tableau
