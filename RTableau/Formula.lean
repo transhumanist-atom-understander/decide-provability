@@ -185,19 +185,96 @@ where
     | A ⋏ B | A ⋎ B | A 🡒 B | A 🡘 B => all A ++ all B
     | □[a]A ≺ □[b]B | □[a]A ≼ □[b]B => a :: all A ++ b :: all B
 
+/-- The comparisons in `A`, each once, in the order they first come in, those within a
+comparison after it. -/
+def comparisons (A : Formula) : List Formula := (all A).eraseDups
+where
+  all : Formula → List Formula
+    | atom _ | ⊥ => []
+    | ∼A | □[_]A | ◇[_]A => all A
+    | A ⋏ B | A ⋎ B | A 🡒 B | A 🡘 B => all A ++ all B
+    | □[a]A ≺ □[b]B => (□[a]A ≺ □[b]B) :: all A ++ all B
+    | □[a]A ≼ □[b]B => (□[a]A ≼ □[b]B) :: all A ++ all B
+
+/-- The converse of a comparison, which holds if the comparison fails and its first formula
+holds: `□B ≼ □A` of `□A ≺ □B`, and `□B ≺ □A` of `□A ≼ □B`. -/
+def converse : Formula → Formula
+  | □[a]A ≺ □[b]B => □[b]B ≼ □[a]A
+  | □[a]A ≼ □[b]B => □[b]B ≺ □[a]A
+  | A => A
+
+/-- How deep the boxes of `A` are within one another, a comparison being as deep as the boxed
+formulas it compares. -/
+def depth : Formula → Nat
+  | atom _ | ⊥ => 0
+  | ∼A => A.depth
+  | □[_]A | ◇[_]A => A.depth + 1
+  | A ⋏ B | A ⋎ B | A 🡒 B | A 🡘 B => max A.depth B.depth
+  | □[_]A ≺ □[_]B | □[_]A ≼ □[_]B => max A.depth B.depth + 1
+
 /-- The conditional from `premises` to `conclusion`, with the premises taken to be true and
 provable: their conjunction, and its box for each system that the premises and the conclusion
 have boxes of, or for the system of the box written with none if they have no box. With no
-premises it is `conclusion`. -/
-def argument (premises : List Formula) (conclusion : Formula) : Formula :=
+premises it is `conclusion`. What is provable is provably provable only by transitivity, so
+without it, `transitive` false, the conjunction is boxed again and again, by each system, as
+deep as the boxes of the premises and the conclusion are: no tableau has a world further down
+than that. -/
+def argument (premises : List Formula) (conclusion : Formula) (transitive : Bool := true) : Formula :=
   let conj (As : List Formula) := As.dropLast.foldr (· ⋏ ·) (As.getLastD ∼⊥)
   match premises with
   | [] => conclusion
   | _ =>
     let given := conj premises
     let systems := match (given ⋏ conclusion).systems with | [] => [0] | systems => systems
-    conj (given :: systems.map (□[·]given)) 🡒 conclusion
+    let deeper (boxed : List Formula) := systems.flatMap fun a => boxed.map (□[a]·)
+    let levels := if transitive then 1 else (given ⋏ conclusion).depth
+    let boxed := (List.range levels).foldl (fun (all, last) _ => (all ++ deeper last, deeper last)) ([], [given])
+    conj (given :: boxed.1) 🡒 conclusion
 
 end Formula
+
+/-- The rules that are on. With all of them, as they are unless turned off, the tableaux are
+those of R⁻, and of GL for a sentence with no comparison. Each can be turned off, for the
+tableaux of a weaker logic, whose open branches describe what that rule is there to exclude. -/
+structure Rules where
+  /-- Axiom 4, `□A → □□A`: a world sees what the worlds it sees see. -/
+  transitive : Bool := true
+  /-- Löb's rule: the world that `¬□A` starts has `□A`, so no world sees itself. Without it,
+  and with transitivity, a world can see itself, or a world above it. -/
+  loeb : Bool := true
+  /-- A comparison that holds is provable: it holds at every world that is seen. -/
+  persistent : Bool := true
+  /-- A comparison that fails, with its first formula holding, has its converse hold: of two
+  boxed formulas, one of which holds, one is witnessed first, or they are witnessed together. -/
+  total : Bool := true
+  /-- Comparisons at a world don't go round in a circle through a strict one: two boxed
+  formulas are not each witnessed before the other. -/
+  acyclic : Bool := true
+  deriving BEq, Inhabited
+
+namespace Rules
+
+/-- Whether comparisons are what the orders of a model's worlds say: they are with all the
+rules for them, and transitivity, which is what has a boxed formula first hold at one world on
+the way down. Otherwise a model has the comparisons that hold at each world written there. -/
+def ordered (r : Rules) : Bool := r.transitive && r.persistent && r.total && r.acyclic
+
+/-- Whether a comparison is traced back to where it started, by the rule that follows from the
+three for comparisons together. -/
+def traced (r : Rules) : Bool := r.persistent && r.total && r.acyclic
+
+/-- Whether a world can see itself or a world above it: with transitivity and without Löb's
+rule, where a tableau would otherwise go on down for ever. -/
+def loops (r : Rules) : Bool := r.transitive && !r.loeb
+
+/-- The rules by name, as they are asked for, and whether each is on. -/
+def named (r : Rules) : List (String × Bool) :=
+  [("transitive", r.transitive), ("loeb", r.loeb), ("persistent", r.persistent), ("total", r.total),
+   ("acyclic", r.acyclic)]
+
+/-- The names of the rules that are off. -/
+def off (r : Rules) : List String := r.named.filterMap fun (name, on) => if on then none else some name
+
+end Rules
 
 end Tableau

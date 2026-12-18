@@ -49,24 +49,20 @@ is to be witnessed no later than it. -/
 def possible (asked : List (Formula × Formula × Bool)) : Bool :=
   asked.all fun (A, B, before) => !before || !reaches asked B A
 
-/-- The places of the worlds on the way down to the world at `i`, from the first to it. -/
-partial def way (ws : Array World) (i : Nat) : List Nat :=
-  (match ws[i]!.above with | some j => way ws j | none => []) ++ [i]
-
 /-- Makes `A` hold at the world at `i`, if `holds`, or not hold there, and goes on with `next`:
 the first way of doing so that `next` then finds a model by, if there is one. The ways that
 are tried of making a formula hold, or not, are such that no two can both be: where it is `B`
 or `C` that is to hold, `B` is, or `B` is not and `C` is; where `□B` is not to hold, `B` fails
 at a world below and holds at those before it. So nothing is tried twice. -/
-partial def make (ws : Array World) (A : Formula) (i : Nat) (holds : Bool) (s : Search)
-    (next : Search → Option Search) : Option Search :=
-  let make := make ws
+partial def make (ws : Array World) (seen : Array (List Nat)) (A : Formula) (i : Nat) (holds : Bool)
+    (s : Search) (next : Search → Option Search) : Option Search :=
+  let make := make ws seen
   match s.made[(i, A)]? with
   | some held => if held == holds then next s else none
   | none =>
     let s := { s with made := s.made.insert (i, A) holds }
-    /- The worlds below that are of system `a`: those that `□ₐ` is about. -/
-    let below (a : Nat) := (List.range' (i + 1) (ws[i]!.last - i)).filter (ws[·]!.system == a)
+    /- The worlds that this one sees that are of system `a`: those that `□ₐ` is about. -/
+    let below (a : Nat) := seen[i]!.filter (ws[·]!.system == a)
     /- The boxed formula `B` first holds at the world at `j`: it holds there, and not at the
     world above. -/
     let first (B : Formula) (j : Nat) (s : Search) (next : Search → Option Search) :=
@@ -157,18 +153,25 @@ def given (m : Model) : Except String (List (List Formula × List (Formula × Fo
 letters and orders for which `A` holds at the first, if there are any, and for which what `m`
 gives of a world is so: the sentences written for its letters hold there, and the boxed
 formulas of its order are witnessed as it has them, if they first hold there. Fails as `given`
-does. The letters of a world are given in the order of `A`'s, and then of those sentences'. -/
-def on (m : Model) (A : Formula) : Except String (Option Worlds) := do
+does. The letters of a world are given in the order of `A`'s, and then of those sentences'.
+The frame is read as the rules `r` have it: without transitivity a world sees those just below
+it, and without Löb's rule it can have a `back`. -/
+def on (m : Model) (A : Formula) (r : Rules := {}) : Except String (Option Worlds) := do
   let frame := (m.places.map (·.2)).toArray
+  if let some found := Worlds.wrong frame A r then throw found
+  let seen := Worlds.seen frame r.transitive
   let given ← m.given
   let hold := given.zipIdx.flatMap fun ((hold, _), i) => hold.map (i, ·)
+  /- A comparison is made to hold as an order has it, which is how it holds with these on. -/
+  unless r.ordered || (A :: hold.map (·.2)).all (·.comparisons.isEmpty) do
+    throw "a model of comparisons on a frame is looked for with transitivity and the rules for comparisons on"
   let start : Worlds.Search := { asked := (given.map (·.2)).toArray }
   let letters := (A.letters ++ hold.flatMap (·.2.letters)).eraseDups
   -- what is given is made to hold first: it is there to be met by all that the sentence asks
-  let found := (hold.foldr (fun (i, B) next s => Worlds.make frame B i true s next)
-    (fun s => Worlds.make frame A 0 true s some)) start
+  let found := (hold.foldr (fun (i, B) next s => Worlds.make frame seen B i true s next)
+    (fun s => Worlds.make frame seen A 0 true s some)) start
   return found.map fun s =>
-    Worlds.trimmed <| frame.mapIdx fun i w =>
+    (Worlds.trimmed · r) <| frame.mapIdx fun i w =>
       { w with
         letters := letters.filter fun a => s.made[(i, Formula.atom a)]? == some true
         order := Worlds.arranged s.asked[i]! }

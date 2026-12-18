@@ -45,6 +45,13 @@ letters, each once. `argument` is the sentence that says `sentence` follows from
 list of sentences taken to be true and provable: the conditional to it from their conjunction
 and the box of that for each [system](#several-systems) they and it have boxes of.
 
+`model_lean` is the model of the first open branch alone, or `null`, with no more of the tableau
+built than `closed` has built, for a sentence whose tableau is too large to list the models of.
+Worlds just below a world that are written the same, all the way down, are given as one: the
+same sentences hold. Any of this can be asked with some of the [rules](#rules) off, `rules`
+being an object that has `false` for those: `{"ask": "closed", "sentence": "□p → □□p", "rules":
+{"transitive": false}}`.
+
 A sentence letter is any run of characters other than whitespace, parentheses and the
 connectives, `¬ □ ◇ ⊡` bind tightest, then `≺` and `≼`, then `∧`, `∨`, `→`, `↔`, each
 associating to the right, `⊤` is read as `¬⊥` and `⊡A` as `A ∧ □A`. What `≺` and `≼` compare
@@ -58,8 +65,9 @@ is wrong with the sentence, or the model, as written.
 
 What is asked with a `model`, the Lean term of one, is whether `sentence` is `satisfied` by it,
 which builds no tableau: of `□p → p` and `{}` it is `false`, so `□p → p` is not a theorem; its
-`model_tex`, that tree of `forest`; its `model_letters`; and a [`model_on`](#models-on-a-frame)
-it, as a frame, of `sentence`. The term is read here, not by Lean: it is written as a structure
+`model_tex`, that tree of `forest`; its `model_letters`; a [`model_on`](#models-on-a-frame)
+it, as a frame, of `sentence`; and which of the [rules](#rules) that are off it `breaks`, an
+object with what it has that each excludes. The term is read here, not by Lean: it is written as a structure
 is, with the fields it has, and that is all that is read.
 
 A sentence letter is printed as it is, in LaTeX too, so one that is LaTeX is as LaTeX has it:
@@ -121,6 +129,62 @@ and the rules are those, for each system, with one in place of transitivity:
     □ₐA, i   irₐj  ⟹  A, j
     ¬□ₐA, i        ⟹  irₐj,  ¬A, j,  □ₐA, j     j new
     irᵦj   jrₐk    ⟹  irₐk
+
+## Rules
+
+The rules are in five sets that can each be turned off, `rules` saying which:
+
+| | The rule | What it is of a model |
+|---|---|---|
+| `transitive` | `irj  jrk ⟹ irk`: axiom 4, `□A → □□A` | a world sees what the worlds it sees see |
+| `loeb` | the `□A, j` of the rule for `¬□A, i` | no world sees itself |
+| `persistent` | `c, i  irj ⟹ c, j`: a comparison that holds is provable | a comparison that holds at a world holds at those it sees |
+| `total` | `¬c, i ⟹ ¬□A, i \| c̄, i`: one of two boxed formulas, one of which holds, comes first | a comparison that fails where its first formula holds has its converse hold |
+| `acyclic` | a branch closes on a circle of comparisons | two boxed formulas are not each witnessed before the other |
+
+The rule that [traces a comparison back](#the-rules) follows from the last three together, and
+is on when they are. With a set off, the tableaux are those of a weaker logic, so what closes
+is proved without it, and an open branch describes something that the missing rule is there to
+exclude: that is what turning one off is for. Without `loeb` and with `transitive` the logic is
+K4; without either, K. Without `transitive` and with `loeb` it is no logic of models, since
+Löb's axiom has transitivity follow, and the rules are then those of GL with one missing: what
+closes is a theorem of GL, and something that doesn't close may be too.
+
+A [model](#models) is read by the rules as well, and written to be:
+
+- Without `transitive`, a world sees the worlds just below it and no others.
+- Without `loeb`, a world can have `back := 1`, and sees itself, or `back := 2`, and sees the
+  world just above it, and so on up. With `transitive` it then sees all that world sees, so the
+  worlds from that one down to it see each other, and the same boxed formulas hold at them: a
+  boxed formula first holds at the highest, whose order says how it is witnessed.
+- Unless `transitive` and the three rules for comparisons are all on, the comparisons that hold
+  at a world are written among its `letters`, as in a sentence, and an `order` says nothing.
+  It is transitivity that has a boxed formula hold from one world on down, which is what an
+  order is of.
+
+So `{ back := 1 }` is the world that sees itself, where `□p → p` holds and Löb's theorem
+fails, and `{ letters := ["□p ≺ □q", "□q ≺ □p"] }` is what `acyclic` excludes. `satisfied`
+doesn't take a model that breaks a rule that is on, and says what breaks it. With the
+comparisons written, what an open branch gives is a description more than a model: it has the
+comparisons that the branch has at each world, and one that the branch asks nothing of is not
+written, and fails. So `total` is not looked for in a model unless it is off. `breaks` says
+which rules that are off a model breaks, and there it counts as holding what the rules that
+are on have follow from what is written: a comparison of a formula that holds with one that
+doesn't, by `total`, and one that holds at a world that sees this one, by `persistent`.
+
+Without Löb's rule a tableau would go on down for ever, each `¬□A` starting a world that has
+it again. So a line `¬□ₐA, i` starts no world where `i`, or a world above it, will do for one:
+the nearest that is of system `a` and has `¬A`, has `B` for each `□ₐB` it has, and has above
+it or at it every boxed formula and comparison of the worlds from it down to `i`. `i` is then
+taken to see it, and the model has that for a `back`. Nothing is added to the branch for it,
+so a tableau that closes is one that closes without it; and when a branch is done, a line
+whose world no longer does, for what has come onto the branch since, starts a world after all.
+The rules that start worlds are applied last, so that this is asked of worlds that are done.
+
+`argument` is of premises that are provable, and without `transitive` what is provable is not
+thereby provably provable: there the conjunction of the premises is boxed again and again, as
+deep as the boxes of the premises and the conclusion are within one another, which is as far
+down as any world of the tableau is.
 
 ## Several systems
 
@@ -356,9 +420,11 @@ otherwise is given up where it does.
 
 ## Files
 
-- `RTableau/Formula.lean`: formulas, their parser, and their LaTeX and Lean printers.
+- `RTableau/Formula.lean`: formulas, their parser, and their LaTeX and Lean printers, and the
+  rules that can be turned off.
 - `RTableau/Model.lean`: models, as they are written and as they are worked with, what holds in
-  one, and their LaTeX and Lean printers. It needs nothing of the tableaux.
+  one as the rules have it read, what it has that a rule excludes, and their LaTeX and Lean
+  printers. It needs nothing of the tableaux.
 - `RTableau/Tableau.lean`: lines, the tree a tableau builds, a branch, the rules, the procedure,
   the model of an open branch, and the `Tableau` a Lean file defines.
 - `RTableau/Frame.lean`: the search for a model of a sentence on a given frame. It needs nothing
