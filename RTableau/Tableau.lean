@@ -215,6 +215,47 @@ def blocks (r : Rules) (b : Branch) : Line → Option Nat
 
 end Branch
 
+/-- A list whose rest is not worked out until it is asked for: what a tableau's open branches
+are given as, so that the tableau is built no further than the branches that are taken. -/
+inductive Lazy (α : Type) where
+  | nil
+  | cons (first : α) (rest : Thunk (Lazy α))
+  deriving Inhabited
+
+namespace Lazy
+
+/-- `as`, and then `bs`, which is not asked for until `as` is done. -/
+partial def append (as : Lazy α) (bs : Unit → Lazy α) : Lazy α :=
+  match as with
+  | nil => bs ()
+  | cons a rest => cons a ⟨fun _ => append rest.get bs⟩
+
+/-- What `f` makes of each of `as`, without those that it has made already, or that are in
+`seen`: the first of each. -/
+partial def distinct [BEq β] (f : α → β) (as : Lazy α) (seen : List β := []) : Lazy β :=
+  match as with
+  | nil => nil
+  | cons a rest =>
+    let b := f a
+    if seen.contains b then distinct f rest.get seen else cons b ⟨fun _ => distinct f rest.get (b :: seen)⟩
+
+/-- What `f` makes of each of `as`. -/
+partial def map (f : α → β) (as : Lazy α) : Lazy β :=
+  match as with
+  | nil => nil
+  | cons a rest => cons (f a) ⟨fun _ => map f rest.get⟩
+
+/-- `as` without its first `n`. -/
+partial def drop (as : Lazy α) : Nat → Lazy α
+  | 0 => as
+  | n + 1 => match as with | nil => nil | cons _ rest => drop rest.get n
+
+/-- All of `as`, worked out. -/
+partial def toList (as : Lazy α) : List α :=
+  match as with | nil => [] | cons a rest => a :: toList rest.get
+
+end Lazy
+
 /-- What a rule adds to a branch: lines, or the lines that each of two branches gains. -/
 inductive Added
   | one (new : List Line)
@@ -313,17 +354,12 @@ instance : Made Bool where
   step _ _ c := c
   split _ _ c₁ _ c₂ := c₁ && c₂ ()
 
-/-- The open branches, from left to right. -/
-instance : Made (List Branch) where
-  leaf t b := if t.isClosed then [] else [b]
+/-- The open branches, from left to right, with nothing made to the right of one until the
+next is asked for. -/
+instance : Made (Lazy Branch) where
+  leaf t b := if t.isClosed then .nil else .cons b ⟨fun _ => .nil⟩
   step _ _ bs := bs
-  split _ _ bs₁ _ bs₂ := bs₁ ++ bs₂ ()
-
-/-- The first open branch, from the left, with nothing made to the right of it. -/
-instance : Made (Option Branch) where
-  leaf t b := if t.isClosed then none else some b
-  step _ _ b := b
-  split _ _ b₁ _ b₂ := b₁ <|> b₂ ()
+  split _ _ bs₁ _ bs₂ := bs₁.append bs₂
 
 /-- The procedure below `branch` once the lines `new` are added to it and to `todo`, which is
 in the order of expansion: close if there is a clash, or a circle of comparisons, else expand
@@ -401,21 +437,17 @@ partial def Branch.worlds (r : Rules) (b : Branch) (i : Nat := 0) (place : Nat :
 /-- The models that the open branches of the tableau for `A` describe, the branches from left
 to right: none if the tableau closes, and one for branches that describe the same. Each is a
 countermodel, a model of R⁻ at whose first world `A` fails, and of a sentence of GL a model of
-GL: a finite tree, read as the transitive order it generates, each world of the system that
+GL. They are worked out one at a time, the tableau being built as far as the next open branch
+when the next model is asked for, and no further: a finite tree, read as the transitive order it generates, each world of the system that
 the branch has the worlds above see it for. A letter holds at a world if the
 branch has it there. The boxed formulas that come to hold at a world are witnessed in an order
 that the comparisons the branch has there allow, and the model has an order only at a world
 where that sets some of those before others. -/
-def models (A : Formula) (r : Rules := {}) : List Worlds :=
+def models (A : Formula) (r : Rules := {}) : Lazy Worlds :=
   /- Branches that describe the same are often most of them, and are told apart before their
   orders are worked over, which takes longer than the rest. -/
-  let described := ((made (List Branch) A r).map fun b => (b.worlds r).toArray).eraseDups
-  (described.map fun ws => Worlds.plain (Worlds.trimmed ws r)).eraseDups
-
-/-- The model that the first open branch of the tableau for `A` describes, from the left, if
-it has one: a countermodel, with no more of the tableau built than `closes` has built. -/
-def model (A : Formula) (r : Rules := {}) : Option Worlds :=
-  (made (Option Branch) A r).map fun b => Worlds.plain (Worlds.trimmed (b.worlds r).toArray r)
+  let described := (made (Lazy Branch) A r).distinct fun b => (b.worlds r).toArray
+  described.distinct fun ws => Worlds.plain (Worlds.trimmed ws r)
 
 end Tableau
 

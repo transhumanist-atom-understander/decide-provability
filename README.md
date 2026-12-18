@@ -45,8 +45,20 @@ letters, each once. `argument` is the sentence that says `sentence` follows from
 list of sentences taken to be true and provable: the conditional to it from their conjunction
 and the box of that for each [system](#several-systems) they and it have boxes of.
 
-`model_lean` is the model of the first open branch alone, or `null`, with no more of the tableau
-built than `closed` has built, for a sentence whose tableau is too large to list the models of.
+The models are answered one at a time, as the tableau comes to the open branch of each: the
+first to `models_lean` or `models_tex`, as `{"ok": ...}`, and the next to each `{"ask":
+"next"}` after it, until `{"done": true}`, which is the first answer if the tableau closes.
+No more of the tableau is built than the models asked for take, so the first comes when
+`closed` would have answered, and a tableau too large to build gives the models it comes to.
+Other things can be asked in between, and `next` goes on from where it was; asking for models
+again is what starts over. `skip`, a number, has that many left out first: `{"ask":
+"models_lean", "sentence": "p ∨ q", "skip": 1}` starts at the second.
+
+    {"ask": "models_lean", "sentence": "p ∨ q"}
+    {"ok":"{}"}
+    {"ask": "next"}
+    {"done":true}
+
 Worlds just below a world that are written the same, all the way down, are given as one: the
 same sentences hold. Any of this can be asked with some of the [rules](#rules) off, `rules`
 being an object that has `false` for those: `{"ask": "closed", "sentence": "□p → □□p", "rules":
@@ -76,8 +88,8 @@ knows, and says: what asks for LaTeX can have `latex`, an object with what to pr
 letter, `{"φ": "\\varphi"}`, and a letter that is not in it is printed as it is. So the wrapper
 asks for the letters first, and then for the LaTeX with what it has for each.
 
-Nothing is kept from one thing that is asked to the next: a tableau is built each time, for
-each thing that is asked of it. For a sentence of a line that takes well under a tenth of a
+Nothing is kept from one thing that is asked to the next, but what is left of the models last
+asked for: a tableau is built each time, for each thing that is asked of it. For a sentence of a line that takes well under a tenth of a
 millisecond, with the asking. Whether a tableau closes is known at its first open branch, and
 `closed` has no more of it built than that: it is the same procedure, which is written for
 what is to be made of the tableau, its tree, its open branches, or no more than whether it
