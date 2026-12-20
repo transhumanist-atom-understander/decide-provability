@@ -91,6 +91,13 @@ partial def lean (m : Model) (d : Nat := 0) : String :=
 /-- The number of worlds. -/
 partial def size (m : Model) : Nat := m.sees.foldl (· + ·.size) 1
 
+/-- The model with one world for those just below a world that are written the same, all the
+way down: the same sentences hold in it, since such worlds have the same hold at them. -/
+partial def merged (m : Model) : Model :=
+  let below := m.sees.map merged
+  { m with sees := ((below.map fun w => (w.lean, w)).foldl
+      (fun kept (written, w) => if kept.any (·.1 == written) then kept else kept ++ [(written, w)]) []).map (·.2) }
+
 end Model
 
 /-- A world of a model, as what holds is worked out from. The worlds of a model are counted

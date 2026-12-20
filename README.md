@@ -68,7 +68,8 @@ knows, and says: what asks for LaTeX can have `latex`, an object with what to pr
 letter, `{"φ": "\\varphi"}`, and a letter that is not in it is printed as it is. So the wrapper
 asks for the letters first, and then for the LaTeX with what it has for each.
 
-The models are answered one at a time, as the tableau comes to the open branch of each: the
+Worlds just below a world that are written the same, all the way down, are given as one: the
+same sentences hold. The models are answered one at a time, as the tableau comes to the open branch of each: the
 first to `models_lean` or `models_tex`, as `{"ok": ...}`, and the next to each `{"ask":
 "next"}` after it, until `{"done": true}`, which is the first answer if the tableau closes.
 No more of the tableau is built than the models asked for take, so the first comes when

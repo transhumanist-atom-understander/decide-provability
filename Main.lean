@@ -28,24 +28,29 @@ open Tableau
 /-- What is answered: one thing, or things one at a time, each when it is asked for. -/
 inductive Answer
   | one (value : Json)
-  | each (values : Lazy Json)
+  | each (values : Lazy (Except String Json))
 
 def answer (request : Json) : Except String Answer := do
   let sentence : Except String Formula := request.getObjValAs? String "sentence" >>= Formula.parse
   let model : Except String Model := request.getObjValAs? String "model" >>= Model.parse
   let style := Formula.Style.texWith fun a =>
     (request.getObjVal? "latex" >>= (·.getObjValAs? String a)).toOption
-  /- The models of the open branches, without the first `skip` of them: for an asker that was
-  at that one when it asked for other models. -/
-  let found (A : Formula) : Lazy Worlds :=
-    (models A).drop ((request.getObjValAs? Nat "skip").toOption.getD 0)
+  /- The models of the open branches, as they are written, with one world for those just below
+  a world that are written the same, and those models that are then written the same once;
+  without the first `skip` of them, for an asker that was at that one when it asked for other
+  models. -/
+  let written (A : Formula) : Lazy String :=
+    ((models A).distinct fun ws => (Worlds.model ws).merged.lean).drop
+      ((request.getObjValAs? Nat "skip").toOption.getD 0)
   let one {α : Type} [ToJson α] (value : α) : Except String Answer := return .one (toJson value)
   match ← request.getObjValAs? String "ask" with
   | "closed" => one (closes (← sentence))
   | "tex" => one ((Tableau.of (← sentence)).tex style)
   | "lean" => one (Tableau.of (← sentence)).lean
-  | "models_lean" => return .each ((found (← sentence)).map fun ws => toJson (Worlds.model ws).lean)
-  | "models_tex" => return .each ((found (← sentence)).map fun ws => toJson (Worlds.tex ws style))
+  | "models_lean" => return .each ((written (← sentence)).map fun m => .ok (toJson m))
+  | "models_tex" =>
+    return .each ((written (← sentence)).map fun m =>
+      (Model.parse m >>= (·.worlds)).map fun ws => toJson (Worlds.tex ws style))
   | "sentence_tex" => one ((← sentence).render style)
   | "letters" => one (← sentence).letters
   | "argument" =>
@@ -69,12 +74,13 @@ partial def main : IO Unit := do
   let say (answer : Json) : IO Unit := do stdout.putStrLn (Json.compress answer); stdout.flush
   let failed (e : String) := Json.mkObj [("error", e)]
   /- The first of `values`, which is where it is worked out, and the rest to go on with. -/
-  let next (values : Lazy Json) : IO (Lazy Json) :=
+  let next (values : Lazy (Except String Json)) : IO (Lazy (Except String Json)) :=
     match values with
     | .nil => do say (Json.mkObj [("done", true)]); return .nil
-    | .cons value rest => do say (Json.mkObj [("ok", value)]); return rest.get
+    | .cons (.ok value) rest => do say (Json.mkObj [("ok", value)]); return rest.get
+    | .cons (.error e) _ => do say (failed e); return .nil
   /- `left` is what is still to be given of the models last asked for. -/
-  let rec serve (left : Lazy Json) : IO Unit := do
+  let rec serve (left : Lazy (Except String Json)) : IO Unit := do
     let line ← stdin.getLine
     if line.isEmpty then return
     match Json.parse line with
