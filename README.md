@@ -120,7 +120,9 @@ their negations, with these modal rules:
 
 The rule for `¬□` is Priest's rule for `◇¬`, with the `□A, j` that makes it GL's, so Löb's
 theorem goes through, and the rule for `◇` likewise. Transitivity is Priest's rule for K4.
-The branch closes on `A, i` and `¬A, i`, or on `⊥, i`.
+The branch closes on `A, i` and `¬A, i`, or on `⊥, i`. [`docs/tableau-rules.tex`](docs/tableau-rules.tex)
+has these rules and those for [comparisons](#the-rules), typeset on a page by `pdflatex
+docs/tableau-rules.tex`.
 
 An implication between boxed formulas, `□A → □B, i`, is not split where the branch has settled
 it: where `□B` is on the branch at `i` or at a world that sees `i`, or `¬□A` at `i` or at a
