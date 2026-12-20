@@ -68,8 +68,11 @@ knows, and says: what asks for LaTeX can have `latex`, an object with what to pr
 letter, `{"φ": "\\varphi"}`, and a letter that is not in it is printed as it is. So the wrapper
 asks for the letters first, and then for the LaTeX with what it has for each.
 
-Worlds just below a world that are written the same, all the way down, are given as one: the
-same sentences hold. The models are answered one at a time, as the tableau comes to the open branch of each: the
+Each model is given without what it can do without: worlds, with those below them, sentence
+letters and orders are taken from it one at a time for as long as the sentence still fails at
+its first world. So of worlds just below a world that are written the same there is one, and
+branches that describe more than they need give the same model, which is given once. The
+models are answered one at a time, as the tableau comes to the open branch of each: the
 first to `models_lean` or `models_tex`, as `{"ok": ...}`, and the next to each `{"ask":
 "next"}` after it, until `{"done": true}`, which is the first answer if the tableau closes.
 No more of the tableau is built than the models asked for take, so the first comes when
@@ -122,7 +125,9 @@ The branch closes on `A, i` and `¬A, i`, or on `⊥, i`.
 An implication between boxed formulas, `□A → □B, i`, is not split where the branch has settled
 it: where `□B` is on the branch at `i` or at a world that sees `i`, or `¬□A` at `i` or at a
 world `i` sees, or `A` is `B`. That changes the tableau and not what it shows: an implication
-the branch has settled is true in the model an open branch describes.
+the branch has settled is true in the model an open branch describes. Where it is split, `□B`
+is the first branch and `¬□A` the second, as the converse is the first where a comparison
+fails: the branch that starts no world comes first, and its model with it.
 
 Each line is expanded once; a rule with two premises is applied to each, which looks for the
 other, so whichever comes second finds the first. Lines are expanded in order of appearance,
@@ -220,7 +225,7 @@ converse, `□B ≼ □A` or `□B ≺ □A`:
 
     c, i   irj     ⟹  c, j                    persistence
     c, i           ⟹  □A, i                   the first is true
-    ¬c, i          ⟹  ¬□A, i  |  c̄, i         a comparison that fails
+    ¬c, i          ⟹  c̄, i  |  ¬□A, i         a comparison that fails
     c, j   irj     ⟹  c ∨ ¬□B, i              where it started; i the world that started j
 
 and a branch also closes on a circle of comparisons at a world, one of them strict:

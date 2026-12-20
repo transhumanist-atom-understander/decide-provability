@@ -243,7 +243,7 @@ def rule (l : Line) (branch : Branch) : Option Added :=
     | B ⋎ C => two [.fml i B] [.fml i C]
     | ∼(B ⋎ C) => one [.fml i ∼B, .fml i ∼C]
     | □[b]B 🡒 □[c]C =>
-      if branch.settled i □[b]B □[c]C then none else two [.fml i ∼□[b]B] [.fml i □[c]C]
+      if branch.settled i □[b]B □[c]C then none else two [.fml i □[c]C] [.fml i ∼□[b]B]
     | B 🡒 C => two [.fml i ∼B] [.fml i C]
     | ∼(B 🡒 C) => one [.fml i B, .fml i ∼C]
     | B 🡘 C => two [.fml i B, .fml i C] [.fml i ∼B, .fml i ∼C]
@@ -263,10 +263,10 @@ def rule (l : Line) (branch : Branch) : Option Added :=
     does. -/
     | ∼(□[b]B ≺ □[c]C) =>
       if branch.fails i □[b]B || branch.holds i (□[c]C ≼ □[b]B) then none
-      else two [.fml i ∼□[b]B] [.fml i (□[c]C ≼ □[b]B)]
+      else two [.fml i (□[c]C ≼ □[b]B)] [.fml i ∼□[b]B]
     | ∼(□[b]B ≼ □[c]C) =>
       if branch.fails i □[b]B || branch.holds i (□[c]C ≺ □[b]B) then none
-      else two [.fml i ∼□[b]B] [.fml i (□[c]C ≺ □[b]B)]
+      else two [.fml i (□[c]C ≺ □[b]B)] [.fml i ∼□[b]B]
     | _ => none
   /- `i` sees `j` for `a`: `j` has the formulas of the boxed formulas of `a` at `i`, and the
   comparisons at `i`; each world above `i` sees `j` for `a` too, and `i` sees each world below

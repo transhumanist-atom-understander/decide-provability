@@ -35,12 +35,12 @@ def answer (request : Json) : Except String Answer := do
   let model : Except String Model := request.getObjValAs? String "model" >>= Model.parse
   let style := Formula.Style.texWith fun a =>
     (request.getObjVal? "latex" >>= (·.getObjValAs? String a)).toOption
-  /- The models of the open branches, as they are written, with one world for those just below
-  a world that are written the same, and those models that are then written the same once;
+  /- The models of the open branches, as they are written: each without what it can do without
+  and have the sentence fail still, and those models that are then written the same once;
   without the first `skip` of them, for an asker that was at that one when it asked for other
   models. -/
   let written (A : Formula) : Lazy String :=
-    ((models A).distinct fun ws => (Worlds.model ws).merged.lean).drop
+    ((models A).distinct fun ws => ((Worlds.model ws).shrunk A).lean).drop
       ((request.getObjValAs? Nat "skip").toOption.getD 0)
   let one {α : Type} [ToJson α] (value : α) : Except String Answer := return .one (toJson value)
   match ← request.getObjValAs? String "ask" with
