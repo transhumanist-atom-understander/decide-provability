@@ -1,0 +1,69 @@
+\documentclass[11pt]{article}
+\usepackage[margin=0.8in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\setlength{\parindent}{0pt}
+\pagestyle{empty}
+
+% A rule that doesn't branch: the lines it is applied to, over the lines it adds.
+\newcommand{\rul}[2]{\dfrac{\begin{gathered}#1\end{gathered}}{\begin{gathered}#2\end{gathered}}}
+% A rule that branches: the lines it is applied to, then a branch for each of the last two.
+\newcommand{\branch}[3]{\begin{tikzpicture}[baseline=(top.base), inner sep=2pt]
+  \node (top) {$\begin{gathered}#1\end{gathered}$};
+  \node (left) at (-1.9, -1.3) {$#2$};
+  \node (right) at (1.9, -1.3) {$#3$};
+  \draw ([yshift=-1pt]top.south) -- ([yshift=1pt]left.north);
+  \draw ([yshift=-1pt]top.south) -- ([yshift=1pt]right.north);
+\end{tikzpicture}}
+\newcommand{\group}[1]{\medskip\textbf{#1}}
+\newcommand{\rules}[1]{\[\begin{array}{c@{\qquad\qquad}c@{\qquad\qquad}c}#1\end{array}\]}
+
+\begin{document}
+
+{\Large\bfseries The tableau rules of the decider}
+
+\bigskip
+\group{Boxes}
+\rules{
+  \rul{irj \\ \Box P,\ i}{P,\ j}
+  &
+  \rul{\lnot\Box P,\ i}{irj \\ \lnot P,\ j \\ \Box P,\ j}\ \ j \text{ new}
+  &
+  \rul{irj \\ jrk}{irk}
+}
+
+\group{Diamonds}
+\rules{
+  \rul{\Diamond P,\ i}{irj \\ P,\ j \\ \Box\lnot P,\ j}\ \ j \text{ new}
+  &
+  \rul{\lnot\Diamond P,\ i}{\Box\lnot P,\ i}
+}
+
+\group{A comparison that holds}
+\rules{
+  \rul{\Box P < \Box Q,\ i}{\Box P,\ i}
+  &
+  \rul{irj \\ \Box P < \Box Q,\ i}{\Box P < \Box Q,\ j}
+  &
+  \branch{irj \\ \Box P < \Box Q,\ j}{\Box P < \Box Q,\ i}{\lnot\Box Q,\ i}
+}
+\centerline{and the same for $\leq$; in the third, $i$ is the world that started $j$}
+
+\group{A comparison that fails}
+\rules{
+  \branch{\lnot(\Box P < \Box Q),\ i}{\Box Q \leq \Box P,\ i}{\lnot\Box P,\ i}
+  &
+  \branch{\lnot(\Box P \leq \Box Q),\ i}{\Box Q < \Box P,\ i}{\lnot\Box P,\ i}
+}
+
+\group{Closing}
+\rules{
+  \rul{P,\ i \\ \lnot P,\ i}{\otimes}
+  &
+  \rul{\bot,\ i}{\otimes}
+  &
+  \rul{\Box P_1 < \Box P_2,\ i \\ \Box P_2 \leq \Box P_3,\ i \\ \vdots \\ \Box P_n \leq \Box P_1,\ i}{\otimes}
+  \ \ \text{each } \leq \text{ or } <
+}
+
+\end{document}
