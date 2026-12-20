@@ -243,7 +243,7 @@ def rule (l : Line) (branch : Branch) : Option Added :=
     | B ⋎ C => two [.fml i B] [.fml i C]
     | ∼(B ⋎ C) => one [.fml i ∼B, .fml i ∼C]
     | □[b]B 🡒 □[c]C =>
-      if branch.settled i □[b]B □[c]C then none else two [.fml i ∼□[b]B] [.fml i □[c]C]
+      if branch.settled i □[b]B □[c]C then none else two [.fml i □[c]C] [.fml i ∼□[b]B]
     | B 🡒 C => two [.fml i ∼B] [.fml i C]
     | ∼(B 🡒 C) => one [.fml i B, .fml i ∼C]
     | B 🡘 C => two [.fml i B, .fml i C] [.fml i ∼B, .fml i ∼C]
@@ -263,10 +263,10 @@ def rule (l : Line) (branch : Branch) : Option Added :=
     does. -/
     | ∼(□[b]B ≺ □[c]C) =>
       if branch.fails i □[b]B || branch.holds i (□[c]C ≼ □[b]B) then none
-      else two [.fml i ∼□[b]B] [.fml i (□[c]C ≼ □[b]B)]
+      else two [.fml i (□[c]C ≼ □[b]B)] [.fml i ∼□[b]B]
     | ∼(□[b]B ≼ □[c]C) =>
       if branch.fails i □[b]B || branch.holds i (□[c]C ≺ □[b]B) then none
-      else two [.fml i ∼□[b]B] [.fml i (□[c]C ≺ □[b]B)]
+      else two [.fml i (□[c]C ≺ □[b]B)] [.fml i ∼□[b]B]
     | _ => none
   /- `i` sees `j` for `a`: `j` has the formulas of the boxed formulas of `a` at `i`, and the
   comparisons at `i`; each world above `i` sees `j` for `a` too, and `i` sees each world below
@@ -276,6 +276,47 @@ def rule (l : Line) (branch : Branch) : Option Added :=
         | □[b]B => if b = a then some (.fml j B) else none
         | A => (edge A).map fun _ => .fml j A)
         ++ (branch.above i).map (.rel · j a) ++ (branch.below j).map fun m => .rel i m (branch.system m)
+
+/-- A list whose rest is not worked out until it is asked for: what a tableau's open branches
+are given as, so that the tableau is built no further than the branches that are taken. -/
+inductive Lazy (α : Type) where
+  | nil
+  | cons (first : α) (rest : Thunk (Lazy α))
+  deriving Inhabited
+
+namespace Lazy
+
+/-- `as`, and then `bs`, which is not asked for until `as` is done. -/
+partial def append (as : Lazy α) (bs : Unit → Lazy α) : Lazy α :=
+  match as with
+  | nil => bs ()
+  | cons a rest => cons a ⟨fun _ => append rest.get bs⟩
+
+/-- What `f` makes of each of `as`, without those that it has made already, or that are in
+`seen`: the first of each. -/
+partial def distinct [BEq β] (f : α → β) (as : Lazy α) (seen : List β := []) : Lazy β :=
+  match as with
+  | nil => nil
+  | cons a rest =>
+    let b := f a
+    if seen.contains b then distinct f rest.get seen else cons b ⟨fun _ => distinct f rest.get (b :: seen)⟩
+
+/-- What `f` makes of each of `as`. -/
+partial def map (f : α → β) (as : Lazy α) : Lazy β :=
+  match as with
+  | nil => nil
+  | cons a rest => cons (f a) ⟨fun _ => map f rest.get⟩
+
+/-- `as` without its first `n`. -/
+partial def drop (as : Lazy α) : Nat → Lazy α
+  | 0 => as
+  | n + 1 => match as with | nil => nil | cons _ rest => drop rest.get n
+
+/-- All of `as`, worked out. -/
+partial def toList (as : Lazy α) : List α :=
+  match as with | nil => [] | cons a rest => a :: toList rest.get
+
+end Lazy
 
 /-- What the procedure makes of a tableau as it goes: its tree, to print; no more than whether
 it closes; or its open branches, for the models they describe. What is below a rule is made by
@@ -299,11 +340,12 @@ instance : Made Bool where
   step _ _ c := c
   split _ _ c₁ _ c₂ := c₁ && c₂ ()
 
-/-- The open branches, from left to right. -/
-instance : Made (List Branch) where
-  leaf t b := if t.isClosed then [] else [b]
+/-- The open branches, from left to right, with nothing made to the right of one until the
+next is asked for. -/
+instance : Made (Lazy Branch) where
+  leaf t b := if t.isClosed then .nil else .cons b ⟨fun _ => .nil⟩
   step _ _ bs := bs
-  split _ _ bs₁ _ bs₂ := bs₁ ++ bs₂ ()
+  split _ _ bs₁ _ bs₂ := bs₁.append bs₂
 
 /-- The procedure below `branch` once the lines `new` are added to it and to `todo`, which is
 in the order of expansion: close if there is a clash, or a circle of comparisons, else expand
@@ -373,11 +415,11 @@ the branch has the worlds above see it for. A letter holds at a world if the
 branch has it there. The boxed formulas that come to hold at a world are witnessed in an order
 that the comparisons the branch has there allow, and the model has an order only at a world
 where that sets some of those before others. -/
-def models (A : Formula) : List Worlds :=
+def models (A : Formula) : Lazy Worlds :=
   /- Branches that describe the same are often most of them, and are told apart before their
   orders are worked over, which takes longer than the rest. -/
-  let described := ((made (List Branch) A).map (·.worlds.toArray)).eraseDups
-  (described.map fun ws => Worlds.plain (Worlds.trimmed ws)).eraseDups
+  let described := (made (Lazy Branch) A).distinct fun b => b.worlds.toArray
+  described.distinct fun ws => Worlds.plain (Worlds.trimmed ws)
 
 end Tableau
 

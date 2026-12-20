@@ -14,50 +14,81 @@ of `sentence`. `latex`, where LaTeX is asked for, is an object that has, for a s
 what to print for it: a letter it doesn't have is printed as it is.
 
 An answer is `{"ok": ...}` with what was asked for, or `{"error": ...}` with what is wrong with
-the sentence or the model as written. Nothing is kept from one request to the next, and nothing
-stops an answer that is long in coming, short of killing the process, which starts again in a
-few milliseconds: so that is what a timeout is. -/
+the sentence or the model as written. The models are answered one at a time: the first, and
+then the next to each `{"ask": "next"}`, the tableau being built as far as that one, until
+`{"done": true}`; `skip` is how many to leave out first. Nothing else is kept from one request
+to the next: other things can be asked before the next model is, and asking for models again
+is what drops what was left of the last. Nothing stops an answer that is long in coming, short
+of killing the process, which starts again in a few milliseconds: so that is what a timeout
+is. -/
 
 open Lean (Json ToJson toJson)
 open Tableau
 
-def answer (request : Json) : Except String Json := do
+/-- What is answered: one thing, or things one at a time, each when it is asked for. -/
+inductive Answer
+  | one (value : Json)
+  | each (values : Lazy (Except String Json))
+
+def answer (request : Json) : Except String Answer := do
   let sentence : Except String Formula := request.getObjValAs? String "sentence" >>= Formula.parse
   let model : Except String Model := request.getObjValAs? String "model" >>= Model.parse
   let style := Formula.Style.texWith fun a =>
     (request.getObjVal? "latex" >>= (·.getObjValAs? String a)).toOption
+  /- The models of the open branches, as they are written: each without what it can do without
+  and have the sentence fail still, and those models that are then written the same once;
+  without the first `skip` of them, for an asker that was at that one when it asked for other
+  models. -/
+  let written (A : Formula) : Lazy String :=
+    ((models A).distinct fun ws => ((Worlds.model ws).shrunk A).lean).drop
+      ((request.getObjValAs? Nat "skip").toOption.getD 0)
+  let one {α : Type} [ToJson α] (value : α) : Except String Answer := return .one (toJson value)
   match ← request.getObjValAs? String "ask" with
-  | "closed" => return toJson (closes (← sentence))
-  | "tex" => return toJson ((Tableau.of (← sentence)).tex style)
-  | "lean" => return toJson (Tableau.of (← sentence)).lean
-  | "models_lean" => return toJson ((models (← sentence)).map fun ws => (Worlds.model ws).lean)
-  | "models_tex" => return toJson ((models (← sentence)).map (Worlds.tex · style))
-  | "sentence_tex" => return toJson ((← sentence).render style)
-  | "letters" => return toJson (← sentence).letters
+  | "closed" => one (closes (← sentence))
+  | "tex" => one ((Tableau.of (← sentence)).tex style)
+  | "lean" => one (Tableau.of (← sentence)).lean
+  | "models_lean" => return .each ((written (← sentence)).map fun m => .ok (toJson m))
+  | "models_tex" =>
+    return .each ((written (← sentence)).map fun m =>
+      (Model.parse m >>= (·.worlds)).map fun ws => toJson (Worlds.tex ws style))
+  | "sentence_tex" => one ((← sentence).render style)
+  | "letters" => one (← sentence).letters
   | "argument" =>
     let premises ← (← request.getObjValAs? (List String) "premises").mapM Formula.parse
-    return toJson (toString (Formula.argument premises (← sentence)))
-  | "satisfied" => return toJson (Worlds.satisfies (← (← model).worlds) (← sentence))
-  | "model_tex" => return toJson (Worlds.tex (← (← model).worlds) style)
-  | "model_letters" => return toJson (Worlds.alphabet (← (← model).worlds))
+    one (toString (Formula.argument premises (← sentence)))
+  | "satisfied" => one (Worlds.satisfies (← (← model).worlds) (← sentence))
+  | "model_tex" => one (Worlds.tex (← (← model).worlds) style)
+  | "model_letters" => one (Worlds.alphabet (← (← model).worlds))
   | "model_on" =>
     let A ← sentence
     match ← (← model).on A with
-    | none => return Json.null
+    | none => return .one Json.null
     | some found =>
       unless Worlds.satisfies found A do
         throw s!"the search made a model in which {A} doesn't hold: {(Worlds.model found).lean}"
-      return toJson (Worlds.model found).lean
+      one (Worlds.model found).lean
   | ask => throw s!"{ask} is not something to ask"
 
 partial def main : IO Unit := do
   let (stdin, stdout) := (← IO.getStdin, ← IO.getStdout)
-  let rec serve : IO Unit := do
+  let say (answer : Json) : IO Unit := do stdout.putStrLn (Json.compress answer); stdout.flush
+  let failed (e : String) := Json.mkObj [("error", e)]
+  /- The first of `values`, which is where it is worked out, and the rest to go on with. -/
+  let next (values : Lazy (Except String Json)) : IO (Lazy (Except String Json)) :=
+    match values with
+    | .nil => do say (Json.mkObj [("done", true)]); return .nil
+    | .cons (.ok value) rest => do say (Json.mkObj [("ok", value)]); return rest.get
+    | .cons (.error e) _ => do say (failed e); return .nil
+  /- `left` is what is still to be given of the models last asked for. -/
+  let rec serve (left : Lazy (Except String Json)) : IO Unit := do
     let line ← stdin.getLine
     if line.isEmpty then return
-    stdout.putStrLn <| Json.compress <| match Json.parse line >>= answer with
-      | .ok value => Json.mkObj [("ok", value)]
-      | .error e => Json.mkObj [("error", e)]
-    stdout.flush
-    serve
-  serve
+    match Json.parse line with
+    | .error e => say (failed e); serve left
+    | .ok request =>
+      if request.getObjValAs? String "ask" matches .ok "next" then serve (← next left) else
+      match answer request with
+      | .ok (.one value) => say (Json.mkObj [("ok", value)]); serve left
+      | .ok (.each values) => serve (← next values)
+      | .error e => say (failed e); serve left
+  serve .nil

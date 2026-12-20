@@ -252,6 +252,22 @@ def tex (ws : Worlds) (s : Formula.Style := .tex) : String :=
     ++ "    anchor=text, parent anchor=one south, child anchor=one north, l=12mm, l sep=0pt, s sep=5mm,\n"
     ++ "    edge={->, >=stealth}}" ++ tree s name ws 0 1 ++ "".intercalate key ++ "\n\\end{forest}\n"
 
+/-- The models that `m` is with one thing less: a world just below its first, with all below
+that one, a letter of its first world, or that world's order; or a world below with one thing
+less. -/
+partial def _root_.Tableau.Model.less (m : Model) : List Model :=
+  (List.range m.sees.length).map (fun k => { m with sees := m.sees.eraseIdx k })
+    ++ m.letters.map (fun a => { m with letters := m.letters.erase a })
+    ++ (if m.order.isEmpty then [] else [{ m with order := [] }])
+    ++ (List.range m.sees.length).flatMap fun k => m.sees[k]!.less.map fun w => { m with sees := m.sees.set k w }
+
+/-- `m`, at whose first world `A` fails, with things taken from it one at a time for as long as
+`A` still fails there: a countermodel no world, letter or order of which can be done without. -/
+partial def _root_.Tableau.Model.shrunk (m : Model) (A : Formula) : Model :=
+  match m.less.find? fun n => match n.worlds with | .ok ws => !satisfies ws A | .error _ => false with
+  | some n => n.shrunk A
+  | none => m
+
 end Worlds
 
 end Tableau
